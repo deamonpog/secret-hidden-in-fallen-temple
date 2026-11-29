@@ -22,6 +22,7 @@ The TextMeshPro font assets in `Assets/Art/Fonts` are generated from these fonts
 
 - Baloo 2, Copyright 2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2), SIL Open Font License 1.1
 - Wimzik by Dmitri Zdorov, Dimka Fonts (https://dimka.com/fonts), SIL Open Font License 1.1
+- Snowburst One, Copyright (c) 2012 by Sorkin Type Co (www.sorkintype.com), with Reserved Font Name 'Snowburst', SIL Open Font License 1.1
 
 ## Sound (not in this repository, folder `Assets/ThirdParty/Sounds`)
 
