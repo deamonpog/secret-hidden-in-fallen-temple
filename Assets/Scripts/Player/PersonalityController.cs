@@ -40,6 +40,9 @@ public class PersonalityController : MonoBehaviour
     // The profile of the current personality. Null when none was assigned for it.
     public PersonalityProfile CurrentProfile => profileByType[(int)Current];
 
+    /// <summary>The profile of any personality, for example the upcoming one. Null when none was assigned.</summary>
+    public PersonalityProfile ProfileFor(PersonalityType type) => profileByType[(int)type];
+
     // The next personality, or null while it is still hidden from the player.
     public PersonalityType? Upcoming => ActionsInCycle >= RevealAtAction ? upcoming : (PersonalityType?)null;
 

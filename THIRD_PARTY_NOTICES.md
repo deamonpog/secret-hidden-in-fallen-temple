@@ -8,13 +8,15 @@ Most of them are not in this repository. The folder `Assets/ThirdParty` is exclu
 
 | Pack | Author | Licence | Folder |
 |---|---|---|---|
-| KayKit character packs | Kay Lousberg | [licence] | `Assets/ThirdParty/Models/KayKit` |
+| [KayKit Character Pack: Adventurers](https://kaylousberg.itch.io/kaykit-adventurers) | Kay Lousberg | CC0 | `Assets/ThirdParty/Models/KayKit` |
+| [KayKit Character Animations](https://kaylousberg.itch.io/kaykit-character-animations) | Kay Lousberg | CC0 | `Assets/ThirdParty/Models/KayKit/Characters/animations` |
 | Mixamo animations (the monk's prayer clips) | Adobe Mixamo | Mixamo terms of use | `Assets/ThirdParty/Models/KayKit_Mixamo` |
-| Simple Nature Pack (URP) | [author] | [licence] | `Assets/ThirdParty/Models/SimpleNaturePack_URP` |
-| Low Poly Food Lite | [author] | [licence] | `Assets/ThirdParty/Models/LowPolyFoodLite` |
-| Ceylon temple models | [author] | [licence] | `Assets/ThirdParty/Models/CeylonTemple_Cleaned` |
-| Sabertooth | [author] | [licence] | `Assets/ThirdParty/Models/Sabertooth` |
-| Squirrel | [author] | [licence] | `Assets/ThirdParty/Models/Squirrel` |
+| [Low-Poly Simple Nature Pack](https://assetstore.unity.com/packages/3d/environments/landscapes/low-poly-simple-nature-pack-162153) | Just Create Studio | Standard Unity Asset Store EULA | `Assets/ThirdParty/Models/SimpleNaturePack_URP` |
+| [Low Poly Food Lite](https://assetstore.unity.com/packages/3d/props/food/low-poly-food-lite-258693) | Just Create Studio | Standard Unity Asset Store EULA | `Assets/ThirdParty/Models/LowPolyFoodLite` |
+| [Ceylon Blocks](https://bukkbeek.itch.io/ceylonblocks) | Bukkbeek | No licence stated on the page; permission asked from the author on 2026-11-29 | `Assets/ThirdParty/Models/CeylonTemple_Cleaned` |
+| [Sabertooth](https://www.fab.com/listings/b085cb26-6789-45c3-8f25-28b3a2423bbe) | Lilpupinduy | Fab Standard License | `Assets/ThirdParty/Models/Sabertooth` |
+| [Squirrel](https://www.cgtrader.com/3d-models/animal/mammal/squirrel-54338f8b-1e7b-4d01-b697-f22193c64639) | [ivpeunov](https://www.cgtrader.com/designers/ivpeunov) | CGTrader Royalty Free License | `Assets/ThirdParty/Models/Squirrel` |
+
 
 ## Fonts
 

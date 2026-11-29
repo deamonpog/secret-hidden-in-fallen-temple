@@ -17,8 +17,8 @@ public class Hud : MonoBehaviour
     private class Skin
     {
         public PersonalityType personality;
-        public Sprite emblem;
-        public Sprite personalityFrame;
+        //public Sprite emblem;
+        //public Sprite personalityFrame;
         public Sprite actionBackground;
         public Sprite actionFilled;
         public Sprite healthIcon;
@@ -320,12 +320,20 @@ public class Hud : MonoBehaviour
     // Swaps every personality-specific sprite to the set of the personality.
     private void ApplySkin(PersonalityType type)
     {
+        // The emblem and its frame come from the profile, which the lose panel shares.
+        PersonalityProfile profile = personality.ProfileFor(type);
+        if (profile != null)
+        {
+            SetSprite(emblemFrame, profile.EmblemFrame);
+            SetSprite(emblemIcon, profile.Emblem);
+        }
+
         skin = skinByType[(int)type];
         if (skin == null)
+        {
             return;
+        }
 
-        SetSprite(emblemFrame, skin.personalityFrame);
-        SetSprite(emblemIcon, skin.emblem);
         SetSprite(actionBackground, skin.actionBackground);
         SetSprite(healthIcon, skin.healthIcon);
         SetSprite(trackRing, skin.trackRing);
@@ -341,9 +349,10 @@ public class Hud : MonoBehaviour
         foreach (SkillSlot slot in skillSlots)
             SetSprite(slot.frame, skin.skillFrame);
 
-        PersonalityProfile profile = personality.CurrentProfile;
         if (profile != null && healthFill != null)
+        {
             healthFill.color = profile.Color;
+        }
 
         RefreshSkillIcons();
         RefreshPips();
@@ -392,12 +401,14 @@ public class Hud : MonoBehaviour
             return;
 
         PersonalityType? upcoming = personality.Upcoming;
-        Skin next = upcoming.HasValue ? skinByType[(int)upcoming.Value] : null;
+        PersonalityProfile next = upcoming.HasValue ? personality.ProfileFor(upcoming.Value) : null;
 
-        bool show = next != null && next.emblem != null;
+        bool show = next != null && next.Emblem != null;
         nextEmblem.enabled = show;
         if (show)
-            nextEmblem.sprite = next.emblem;
+        {
+            nextEmblem.sprite = next.Emblem;
+        }
     }
 
     private void RefreshHealth()

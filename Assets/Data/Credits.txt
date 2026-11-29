@@ -9,12 +9,16 @@ Chathura Jayalath
 Anjalee Srimaalee
 
 <b>3D models</b>
-KayKit characters by Kay Lousberg [licence]
-Simple Nature Pack by [author] [licence]
-Low Poly Food Lite by [author] [licence]
-Ceylon temple models by [author] [licence]
-Sabertooth by [author] [licence]
-Squirrel by [author] [licence]
+KayKit Character Pack: Adventurers by Kay Lousberg, CC0
+Low-Poly Simple Nature Pack by Just Create Studio, Unity Asset Store EULA
+Low Poly Food Lite by Just Create Studio, Unity Asset Store EULA
+Ceylon Blocks by Bukkbeek (bukkbeek.itch.io)
+Sabertooth by Lilpupinduy (Fab), Fab Standard License
+Squirrel by ivpeunov (CGTrader), Royalty Free License
+
+<b>Animations</b>
+KayKit Character Animations by Kay Lousberg, CC0
+Monk prayer animations from Adobe Mixamo
 
 <b>Fonts</b>
 Wimzik by Dmitri Zdorov (dimka.com/fonts), SIL Open Font License 1.1
