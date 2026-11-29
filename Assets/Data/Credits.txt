@@ -19,6 +19,7 @@ Squirrel by [author] [licence]
 <b>Fonts</b>
 Wimzik by Dmitri Zdorov (dimka.com/fonts), SIL Open Font License 1.1
 Baloo 2 by the Baloo 2 Project Authors (Ek Type), SIL Open Font License 1.1
+Snowburst One by Sorkin Type Co, SIL Open Font License 1.1
 
 <b>Sound</b>
 "Epic Tribal Drums" by Mattc90 (freesound.org/s/264284), CC BY 4.0
