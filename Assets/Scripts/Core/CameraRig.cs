@@ -107,12 +107,12 @@ public class CameraRig : MonoBehaviour
         Cursor.visible = !locked;
     }
 
-    // Switches the saved rotate mode from the component menu until a settings screen exists.
-    [ContextMenu("Toggle rotate mode")]
-    private void ToggleRotateMode()
-    {
-        GameSettings.RotateMode = GameSettings.RotateMode == CameraRotateMode.LockedCursor
-            ? CameraRotateMode.HoldToRotate
-            : CameraRotateMode.LockedCursor;
-    }
+    //// Switches the saved rotate mode from the component menu until a settings screen exists.
+    //[ContextMenu("Toggle rotate mode")]
+    //private void ToggleRotateMode()
+    //{
+    //    GameSettings.RotateMode = GameSettings.RotateMode == CameraRotateMode.LockedCursor
+    //        ? CameraRotateMode.HoldToRotate
+    //        : CameraRotateMode.LockedCursor;
+    //}
 }

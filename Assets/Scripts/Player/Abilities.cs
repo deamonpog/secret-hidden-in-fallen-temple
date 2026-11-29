@@ -95,6 +95,9 @@ public class Abilities : MonoBehaviour
     // attack that misses, so the swing can still be animated.
     public event Action<AbilityType> AbilityStarted;
 
+    // Raised when a press is refused because the slot is still cooling down.
+    public event Action<int> NotReady;
+
     private void Awake()
     {
         player = GetComponent<Player>();
@@ -163,6 +166,19 @@ public class Abilities : MonoBehaviour
         return cooldownLeft[CooldownIndex(player.Personality.Current, slot)];
     }
 
+    // The full cooldown in seconds of the ability in the slot, for the current personality.
+    public float CooldownDuration(int slot)
+    {
+        if (slot < 0 || slot >= SlotCount || player == null || player.Personality == null)
+            return 0f;
+
+        PersonalityProfile profile = player.Personality.CurrentProfile;
+        if (profile == null)
+            return 0f;
+
+        return CooldownOf(slot == 0 ? profile.Ability1 : profile.Ability2);
+    }
+
     // The position of a personality's slot in the cooldown array.
     private static int CooldownIndex(PersonalityType type, int slot)
     {
@@ -194,8 +210,14 @@ public class Abilities : MonoBehaviour
 
         // Taken now, because the counted action below can shift to another personality.
         int index = CooldownIndex(personality.Current, slot);
-        if (profile == null || cooldownLeft[index] > 0f)
+        if (profile == null)
             return;
+
+        if (cooldownLeft[index] > 0f)
+        {
+            NotReady?.Invoke(slot);
+            return;
+        }
 
         AbilityType ability = slot == 0 ? profile.Ability1 : profile.Ability2;
         AbilityStarted?.Invoke(ability);

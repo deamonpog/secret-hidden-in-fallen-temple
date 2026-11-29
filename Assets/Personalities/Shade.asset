@@ -20,4 +20,15 @@ MonoBehaviour:
   ability2: 3
   volumeProfile: {fileID: 11400000, guid: 7d46b209ff18c7049ab00eecab82c861, type: 2}
   fogTint: {r: 0.1882353, g: 0.21960784, b: 0.3764706, a: 1}
-  ambientClip: {fileID: 0}
+  ambientClip: {fileID: 8300000, guid: e253c2d35868d2243bdf6e7d2ab98f99, type: 3}
+  color: {r: 0, g: 0.5686275, b: 1, a: 1}
+  emblem: {fileID: 21300000, guid: f408a08b3c58b5f4486b0a334c4d07f0, type: 3}
+  emblemFrame: {fileID: 21300000, guid: 8073eb7742b0b6043aa5d669151af854, type: 3}
+  loseHeadlines:
+  - Your mind gave way
+  - The shadows closed in
+  - Fear won this time
+  loseLines:
+  - You fell as the Shade. The forest will be different next time.
+  - The Shade could not hide forever. A new forest waits.
+  - The trees were watching the Shade. Try another.

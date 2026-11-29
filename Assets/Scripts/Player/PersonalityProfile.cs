@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -32,6 +33,24 @@ public class PersonalityProfile : ScriptableObject
     // A looping ambient sound while this personality is active. May be empty.
     [SerializeField] private AudioClip ambientClip;
 
+    [Header("HUD")]
+    // The color of this personality in the HUD, for parts drawn in code such as the health fill.
+    [SerializeField] private Color color = Color.white;
+
+    // The face of this personality, shown inside the round frame on the lose panel.
+    [SerializeField] private Sprite emblem;
+
+    // The round frame in this personality's color that surrounds the emblem.
+    [SerializeField] private Sprite emblemFrame;
+
+    [Header("Lose screen")]
+    // Headlines for the lose panel when the player dies as this personality. One is picked at random.
+    [SerializeField] private string[] loseHeadlines;
+
+    // Second lines for the lose panel. One is picked at random, separately from the headline.
+    [TextArea(2, 4)]
+    [SerializeField] private string[] loseLines;
+
     public PersonalityType Personality => personality;
     public string DisplayName => displayName;
     public float SpeedMultiplier => speedMultiplier;
@@ -41,6 +60,15 @@ public class PersonalityProfile : ScriptableObject
     public VolumeProfile VolumeProfile => volumeProfile;
     public Color FogTint => fogTint;
     public AudioClip AmbientClip => ambientClip;
+    public Color Color => color;
+    public Sprite Emblem => emblem;
+    public Sprite EmblemFrame => emblemFrame;
+
+    /// <summary>The lose headlines. Empty when none are set, never null.</summary>
+    public IReadOnlyList<string> LoseHeadlines => loseHeadlines ?? System.Array.Empty<string>();
+
+    /// <summary>The lose second lines. Empty when none are set, never null.</summary>
+    public IReadOnlyList<string> LoseLines => loseLines ?? System.Array.Empty<string>();
 
     private void OnValidate()
     {

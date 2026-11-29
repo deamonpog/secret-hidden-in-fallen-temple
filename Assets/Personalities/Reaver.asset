@@ -20,4 +20,15 @@ MonoBehaviour:
   ability2: 1
   volumeProfile: {fileID: 11400000, guid: c60c483ee0104b44ea915a94534b7860, type: 2}
   fogTint: {r: 0, g: 0, b: 0, a: 1}
-  ambientClip: {fileID: 0}
+  ambientClip: {fileID: 8300000, guid: a7c88028d8923ba4fb9a9356f08de8a4, type: 3}
+  color: {r: 1, g: 0.08627451, b: 0, a: 1}
+  emblem: {fileID: 21300000, guid: a75c260a6623d7a44b72aada53a4a60e, type: 3}
+  emblemFrame: {fileID: 21300000, guid: 987fd0f4eaaf3a940b0dc2757cd1117a, type: 3}
+  loseHeadlines:
+  - Your fury burned out
+  - The hunt ended you
+  - Your blade fell silent
+  loseLines:
+  - You fell as the Reaver. The forest will be different next time.
+  - The Reaver swung one time too many. A new forest waits.
+  - Even the Reaver could not cut through this forest. Try another.

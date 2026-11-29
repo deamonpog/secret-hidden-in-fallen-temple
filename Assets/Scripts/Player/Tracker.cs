@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -10,6 +11,12 @@ using UnityEngine.AI;
 [RequireComponent(typeof(PlayerInputReader))]
 public class Tracker : MonoBehaviour
 {
+    // Why a press of the Track button did nothing.
+    public enum Failure { NoTarget, NoCluePoint }
+
+    // Raised when a press does nothing, so the HUD can say why.
+    public event Action<Failure> Failed;
+
     [SerializeField] private GameManager gameManager;
     [SerializeField] private float showSeconds = 5f;
 
@@ -87,10 +94,16 @@ public class Tracker : MonoBehaviour
     {
         Shrine target = FindTarget();
         if (target == null)
+        {
+            Failed?.Invoke(Failure.NoTarget);
             return;
+        }
 
         if (!player.TryRemove(ItemType.CluePoint))
+        {
+            Failed?.Invoke(Failure.NoCluePoint);
             return;
+        }
 
         Target = target;
         secondsLeft = showSeconds;

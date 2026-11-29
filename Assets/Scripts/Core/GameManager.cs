@@ -1,11 +1,13 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Owns the state of the run: playing, paused, completed or failed. It also holds the seed
-/// and the stars. Gameplay input and time are switched off whenever the run is not Playing.
+/// Owns the state of the run: title, playing, paused, completed or failed. It also holds the
+/// seed and the stars. Gameplay input is off whenever the run is not Playing, and time stops
+/// while the game is paused or the title screen shows.
 /// </summary>
 [DefaultExecutionOrder(50)]
 public class GameManager : MonoBehaviour
@@ -17,9 +19,16 @@ public class GameManager : MonoBehaviour
     // Optional. Builds the level at the start of each run. Empty in the hand-built test scene.
     [SerializeField] private WorldGenerator generator;
 
+    [Tooltip("Open the title screen when the scene starts. Tick it only in a scene whose MenuController has a title panel.")]
+    [SerializeField] private bool hasTitleScreen;
+
     // The seed chosen for the next run. It is static so it survives the scene reload that
     // starts a new run. Zero means no seed was chosen yet.
     private static int pendingSeed;
+
+    // True when the next scene load goes straight into play (New run, Play again, Try again).
+    // Static for the same reason as pendingSeed. A fresh start of the game leaves it false.
+    private static bool skipTitle;
 
     private PlayerInputReader input;
 
@@ -62,80 +71,120 @@ public class GameManager : MonoBehaviour
     private void OnDisable()
     {
         if (input != null)
+        {
             input.PausePressed -= OnPausePressed;
+        }
 
         if (player != null && player.Health != null)
+        {
             player.Health.Died -= OnPlayerDied;
+        }
 
         Time.timeScale = 1f;
     }
 
     private void Start()
     {
-        StartRun();
+        StartCoroutine(StartRun());
     }
 
-    // Begins a run with the chosen seed, or a new random one.
-    private void StartRun()
+    /// <summary>
+    /// Begins a run with the chosen seed, or a new random one. The loading panel is on screen
+    /// for one frame before the level is built, then the title screen opens or play starts.
+    /// </summary>
+    private IEnumerator StartRun()
     {
         Seed = pendingSeed != 0 ? pendingSeed : NewSeed();
         pendingSeed = 0;
         Stars = 0;
 
+        bool showTitle = hasTitleScreen && !skipTitle;
+        skipTitle = false;
+
         SetState(GameState.Generating);
 
-        if (generator != null)
-            generator.Generate(Seed);
+        // Generate blocks its frame, so wait one frame to let the loading panel reach the screen first.
+        yield return null;
 
-        SetState(GameState.Playing);
+        if (generator != null)
+        {
+            generator.Generate(Seed);
+        }
+
+        SetState(showTitle ? GameState.Title : GameState.Playing);
+    }
+
+    /// <summary>Leaves the title screen and starts playing. Does nothing in any other state.</summary>
+    public void Play()
+    {
+        if (State == GameState.Title)
+        {
+            SetState(GameState.Playing);
+        }
     }
 
     // Pauses or resumes. Only a running or paused game can change this way.
     public void SetPaused(bool paused)
     {
         if (paused && State == GameState.Playing)
+        {
             SetState(GameState.Paused);
+        }
         else if (!paused && State == GameState.Paused)
+        {
             SetState(GameState.Playing);
+        }
     }
 
     // Ends the run as won. Does nothing unless the run is being played.
     public void Complete()
     {
         if (State == GameState.Playing)
+        {
             SetState(GameState.Completed);
+        }
     }
 
     // Ends the run as lost. Does nothing unless the run is being played.
     public void Fail()
     {
         if (State == GameState.Playing)
+        {
             SetState(GameState.Failed);
+        }
     }
 
     // Adds a star, up to MaxStars. Does nothing unless the run is being played.
     public void AddStar()
     {
         if (State != GameState.Playing || Stars >= MaxStars)
+        {
             return;
+        }
 
         Stars++;
         StarsChanged?.Invoke(Stars);
     }
 
-    // Starts the next run with a new seed by reloading the scene.
+    /// <summary>Starts the next run with a new seed, straight into play.</summary>
     public void NewRun()
     {
-        pendingSeed = NewSeed();
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        Reload(false);
+    }
+
+    /// <summary>Builds a new level with a new seed and opens the title screen.</summary>
+    public void QuitToTitle()
+    {
+        Reload(true);
     }
 
     // Adds a shrine to the list. Shrines call this when they are enabled.
     public void RegisterShrine(Shrine shrine)
     {
         if (!shrines.Contains(shrine))
+        {
             shrines.Add(shrine);
+        }
     }
 
     // Removes a shrine from the list. Shrines call this when they are disabled.
@@ -154,17 +203,28 @@ public class GameManager : MonoBehaviour
         Fail();
     }
 
-    // Switches input and time to match the state. Paused freezes time. Failed and Completed
-    // keep it running so the death and cheer animations play.
+    // Switches input and time to match the state. Paused and Title freeze time. Failed and
+    // Completed keep it running so the death and cheer animations play.
     private void SetState(GameState state)
     {
         if (State == state)
+        {
             return;
+        }
 
         State = state;
         input.GameplayEnabled = state == GameState.Playing;
-        Time.timeScale = state == GameState.Paused ? 0f : 1f;
+        Time.timeScale = state == GameState.Paused || state == GameState.Title ? 0f : 1f;
         StateChanged?.Invoke(state);
+    }
+
+    /// <summary>Reloads the scene with a new seed. The static fields carry the choice across the reload.</summary>
+    private static void Reload(bool showTitle)
+    {
+        pendingSeed = NewSeed();
+        skipTitle = !showTitle;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
     private static int NewSeed()

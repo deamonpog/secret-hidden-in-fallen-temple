@@ -1,0 +1,528 @@
+using System;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>
+/// Draws the HUD from game state. It only reads state and never changes gameplay.
+/// A shift swaps the whole sprite set, because the art is colored per personality.
+/// The health fill is the one part drawn in code, tinted with the profile color.
+/// Keyboard and mouse only for now, so the key label is static text.
+/// </summary>
+[DefaultExecutionOrder(100)]
+public class Hud : MonoBehaviour
+{
+    // The sprites that differ per personality. One entry per personality, like PlayerAnimator.
+    [Serializable]
+    private class Skin
+    {
+        public PersonalityType personality;
+        public Sprite emblem;
+        public Sprite personalityFrame;
+        public Sprite actionBackground;
+        public Sprite actionFilled;
+        public Sprite healthIcon;
+        public Sprite itemFrame;
+        public Sprite consumableFrame;
+        public Sprite skillFrame;
+        public Sprite trackRing;
+        public Sprite promptFrame;
+        public Sprite promptKeyFrame;
+    }
+
+    // One row of the item column. The count is the sum of the listed items.
+    [Serializable]
+    private class ItemRow
+    {
+        public Image frame;
+        public TMP_Text count;
+        public ItemType[] items;
+    }
+
+    // A consume slot. The item must match the slot of the same number in Player.
+    [Serializable]
+    private class ConsumableSlot
+    {
+        public Image frame;
+        public Image icon;
+        public ItemType item;
+    }
+
+    // A skill button. The cooldown Image must be Filled, Radial 360.
+    [Serializable]
+    private class SkillSlot
+    {
+        public Image frame;
+        public Image icon;
+        public Image cooldown;
+    }
+
+    [Header("Game")]
+    [SerializeField] private Player player;
+    [SerializeField] private GameManager gameManager;
+
+    // Optional. When empty, the component on the player is used.
+    [SerializeField] private Tracker tracker;
+    [SerializeField] private InteractionSensor sensor;
+
+    // Optional. When empty, the main camera is used.
+    [SerializeField] private Camera viewCamera;
+
+    [Header("Sprites")]
+    [SerializeField] private Skin[] skins;
+
+    // Ability icons in AbilityType order: Attack, Heal, Invisible, Dash, Sense, ImproveVision.
+    [SerializeField] private Sprite[] abilityIcons;
+    [SerializeField] private Sprite pipEmpty;
+    [SerializeField] private Sprite starFilled;
+    [SerializeField] private Sprite starEmpty;
+
+    [Header("Personality and actions")]
+    [SerializeField] private Image emblemFrame;
+    [SerializeField] private Image emblemIcon;
+    [SerializeField] private Image actionBackground;
+    [SerializeField] private Image[] pips;
+
+    // Shown over the question mark from the third action of a cycle on.
+    [SerializeField] private Image nextEmblem;
+
+    [Header("Health and stars")]
+    [SerializeField] private Image healthIcon;
+
+    // Type Filled, Horizontal, origin Left.
+    [SerializeField] private Image healthFill;
+    [SerializeField] private Image[] stars;
+
+    [Header("Tracking")]
+    [SerializeField] private GameObject trackRoot;
+    [SerializeField] private Image trackRing;
+    [SerializeField] private RectTransform trackArrow;
+
+    [Header("Interact prompt")]
+    [SerializeField] private GameObject promptRoot;
+    [SerializeField] private Image promptFrame;
+    [SerializeField] private Image promptKeyFrame;
+    [SerializeField] private TMP_Text promptText;
+
+    [Header("Items and slots")]
+    [SerializeField] private ItemRow[] itemRows;
+    [SerializeField] private ConsumableSlot[] consumables;
+    [SerializeField] private SkillSlot[] skillSlots;
+
+    // Color of a consume icon when the player carries none of it.
+    [SerializeField] private Color emptySlotColor = new Color(1f, 1f, 1f, 0.35f);
+
+    [Header("Status line")]
+    [SerializeField] private TMP_Text statusText;
+    [SerializeField] private CanvasGroup statusGroup;
+    [SerializeField] private float statusSeconds = 2f;
+    [SerializeField] private float statusFade = 0.5f;
+
+    // Skill not ready is only shown when at least this many seconds of cooldown are left,
+    // so a fast double click on a short cooldown stays quiet.
+    [SerializeField] private float notReadyMinSeconds = 1f;
+
+    private PersonalityController personality;
+    private Abilities abilities;
+    private Skin[] skinByType;
+    private Skin skin;
+    private string shownPrompt;
+    private float statusLeft;
+
+    private void Awake()
+    {
+        if (player == null || gameManager == null)
+        {
+            Debug.LogError("Hud needs the Player and the GameManager assigned.", this);
+            enabled = false;
+            return;
+        }
+
+        // Player runs before this (execution order 100), so its references are ready.
+        personality = player.Personality;
+        if (personality == null)
+        {
+            Debug.LogError("Hud found no PersonalityController on the player.", this);
+            enabled = false;
+            return;
+        }
+
+        abilities = player.Abilities;
+
+        if (tracker == null)
+            tracker = player.GetComponent<Tracker>();
+
+        if (sensor == null)
+            sensor = player.GetComponent<InteractionSensor>();
+
+        BuildSkinLookup();
+
+        int abilityCount = Enum.GetValues(typeof(AbilityType)).Length;
+        if (abilityIcons == null || abilityIcons.Length < abilityCount)
+            Debug.LogError("Hud needs one ability icon per AbilityType, in enum order.", this);
+    }
+
+    // Sorts the skins by personality and reports any that are missing or duplicated.
+    private void BuildSkinLookup()
+    {
+        int count = Enum.GetValues(typeof(PersonalityType)).Length;
+        skinByType = new Skin[count];
+
+        if (skins != null)
+        {
+            foreach (Skin entry in skins)
+            {
+                if (entry == null)
+                    continue;
+
+                int index = (int)entry.personality;
+                if (skinByType[index] != null)
+                    Debug.LogError($"Two skins are assigned to personality {entry.personality}.", this);
+
+                skinByType[index] = entry;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (skinByType[i] == null)
+                Debug.LogError($"No skin is assigned to personality {(PersonalityType)i}.", this);
+        }
+    }
+
+    private void OnEnable()
+    {
+        personality.Shifted += OnShifted;
+        personality.ActionCounted += OnActionCounted;
+        player.Health.Changed += OnHealthChanged;
+        player.InventoryChanged += OnInventoryChanged;
+        gameManager.StarsChanged += OnStarsChanged;
+
+        if (tracker != null)
+            tracker.Failed += OnTrackFailed;
+
+        if (abilities != null)
+            abilities.NotReady += OnSkillNotReady;
+    }
+
+    private void OnDisable()
+    {
+        if (personality != null)
+        {
+            personality.Shifted -= OnShifted;
+            personality.ActionCounted -= OnActionCounted;
+        }
+
+        if (player != null && player.Health != null)
+            player.Health.Changed -= OnHealthChanged;
+
+        if (player != null)
+            player.InventoryChanged -= OnInventoryChanged;
+
+        if (gameManager != null)
+            gameManager.StarsChanged -= OnStarsChanged;
+
+        if (tracker != null)
+            tracker.Failed -= OnTrackFailed;
+
+        if (abilities != null)
+            abilities.NotReady -= OnSkillNotReady;
+    }
+
+    private void Start()
+    {
+        ApplySkin(personality.Current);
+        RefreshHealth();
+        RefreshItems();
+        RefreshStars();
+
+        if (statusGroup != null)
+            statusGroup.alpha = 0f;
+    }
+
+    private void Update()
+    {
+        UpdateCooldowns();
+        UpdateTrack();
+        UpdatePrompt();
+        UpdateStatus();
+    }
+
+    private void OnValidate()
+    {
+        statusSeconds = Mathf.Max(0f, statusSeconds);
+        statusFade = Mathf.Clamp(statusFade, 0f, statusSeconds);
+        notReadyMinSeconds = Mathf.Max(0f, notReadyMinSeconds);
+    }
+
+    // Shows a message in the status line for statusSeconds, fading out at the end.
+    public void ShowStatus(string message)
+    {
+        if (statusText == null)
+            return;
+
+        statusText.text = message;
+        statusLeft = statusSeconds;
+    }
+
+    // Events
+
+    // Shifted is raised before ActionCounted, and the cycle is already reset by then.
+    private void OnShifted(PersonalityType previous, PersonalityType current)
+    {
+        ApplySkin(current);
+
+        PersonalityProfile profile = personality.CurrentProfile;
+        if (profile != null)
+            ShowStatus("You are now " + profile.DisplayName);
+    }
+
+    // Covers the reveal of the next personality too, because the reveal is raised first.
+    private void OnActionCounted()
+    {
+        RefreshPips();
+    }
+
+    private void OnHealthChanged(float current)
+    {
+        RefreshHealth();
+    }
+
+    private void OnInventoryChanged(ItemType item, int count)
+    {
+        RefreshItems();
+    }
+
+    private void OnStarsChanged(int count)
+    {
+        RefreshStars();
+    }
+
+    private void OnTrackFailed(Tracker.Failure failure)
+    {
+        ShowStatus(failure == Tracker.Failure.NoTarget ? "No shrine to track" : "No clue points");
+    }
+
+    private void OnSkillNotReady(int slot)
+    {
+        if (abilities != null && abilities.CooldownLeft(slot) >= notReadyMinSeconds)
+            ShowStatus("Skill not ready");
+    }
+
+    // Refreshing
+
+    private static void SetSprite(Image image, Sprite sprite)
+    {
+        if (image != null && sprite != null)
+            image.sprite = sprite;
+    }
+
+    // Swaps every personality-specific sprite to the set of the personality.
+    private void ApplySkin(PersonalityType type)
+    {
+        skin = skinByType[(int)type];
+        if (skin == null)
+            return;
+
+        SetSprite(emblemFrame, skin.personalityFrame);
+        SetSprite(emblemIcon, skin.emblem);
+        SetSprite(actionBackground, skin.actionBackground);
+        SetSprite(healthIcon, skin.healthIcon);
+        SetSprite(trackRing, skin.trackRing);
+        SetSprite(promptFrame, skin.promptFrame);
+        SetSprite(promptKeyFrame, skin.promptKeyFrame);
+
+        foreach (ItemRow row in itemRows)
+            SetSprite(row.frame, skin.itemFrame);
+
+        foreach (ConsumableSlot slot in consumables)
+            SetSprite(slot.frame, skin.consumableFrame);
+
+        foreach (SkillSlot slot in skillSlots)
+            SetSprite(slot.frame, skin.skillFrame);
+
+        PersonalityProfile profile = personality.CurrentProfile;
+        if (profile != null && healthFill != null)
+            healthFill.color = profile.Color;
+
+        RefreshSkillIcons();
+        RefreshPips();
+    }
+
+    private void RefreshSkillIcons()
+    {
+        PersonalityProfile profile = personality.CurrentProfile;
+        if (profile == null)
+            return;
+
+        for (int i = 0; i < skillSlots.Length; i++)
+        {
+            AbilityType ability = i == 0 ? profile.Ability1 : profile.Ability2;
+            SetSprite(skillSlots[i].icon, AbilityIcon(ability));
+        }
+    }
+
+    private Sprite AbilityIcon(AbilityType ability)
+    {
+        int index = (int)ability;
+        return abilityIcons != null && index >= 0 && index < abilityIcons.Length
+            ? abilityIcons[index]
+            : null;
+    }
+
+    // One filled pip per counted action in the cycle. The fifth action shifts, so it has no pip.
+    private void RefreshPips()
+    {
+        int filled = personality.ActionsInCycle;
+        Sprite filledSprite = skin != null ? skin.actionFilled : null;
+
+        for (int i = 0; i < pips.Length; i++)
+        {
+            if (pips[i] != null)
+                pips[i].sprite = i < filled ? filledSprite : pipEmpty;
+        }
+
+        RefreshNext();
+    }
+
+    // The next personality shows over the question mark once it is revealed.
+    private void RefreshNext()
+    {
+        if (nextEmblem == null)
+            return;
+
+        PersonalityType? upcoming = personality.Upcoming;
+        Skin next = upcoming.HasValue ? skinByType[(int)upcoming.Value] : null;
+
+        bool show = next != null && next.emblem != null;
+        nextEmblem.enabled = show;
+        if (show)
+            nextEmblem.sprite = next.emblem;
+    }
+
+    private void RefreshHealth()
+    {
+        if (healthFill == null)
+            return;
+
+        Health health = player.Health;
+        healthFill.fillAmount = health.Max > 0f ? Mathf.Clamp01(health.Current / health.Max) : 0f;
+    }
+
+    private void RefreshItems()
+    {
+        foreach (ItemRow row in itemRows)
+        {
+            if (row.count == null)
+                continue;
+
+            int total = 0;
+            foreach (ItemType item in row.items)
+                total += player.Count(item);
+
+            row.count.text = total.ToString();
+        }
+
+        foreach (ConsumableSlot slot in consumables)
+        {
+            if (slot.icon != null)
+                slot.icon.color = player.Count(slot.item) > 0 ? Color.white : emptySlotColor;
+        }
+    }
+
+    private void RefreshStars()
+    {
+        for (int i = 0; i < stars.Length; i++)
+        {
+            if (stars[i] != null)
+                stars[i].sprite = i < gameManager.Stars ? starFilled : starEmpty;
+        }
+    }
+
+    // Per frame
+
+    // The dark wedge covers the part of the cooldown that is still left.
+    private void UpdateCooldowns()
+    {
+        for (int i = 0; i < skillSlots.Length; i++)
+        {
+            Image wedge = skillSlots[i].cooldown;
+            if (wedge == null)
+                continue;
+
+            float fill = 0f;
+            if (abilities != null)
+            {
+                float duration = abilities.CooldownDuration(i);
+                if (duration > 0f)
+                    fill = Mathf.Clamp01(abilities.CooldownLeft(i) / duration);
+            }
+
+            wedge.fillAmount = fill;
+        }
+    }
+
+    // Turns the arrow toward the tracked shrine, relative to what the camera sees as up.
+    private void UpdateTrack()
+    {
+        bool show = tracker != null && tracker.Active && tracker.Direction.sqrMagnitude > 0.0001f;
+
+        if (trackRoot != null && trackRoot.activeSelf != show)
+            trackRoot.SetActive(show);
+
+        if (!show || trackArrow == null)
+            return;
+
+        if (viewCamera == null)
+            viewCamera = Camera.main;
+
+        if (viewCamera == null)
+            return;
+
+        // Flat forward of the camera. A camera looking straight down falls back to its up.
+        Vector3 forward = viewCamera.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 0.0001f)
+        {
+            forward = viewCamera.transform.up;
+            forward.y = 0f;
+        }
+
+        float angle = Vector3.SignedAngle(forward, tracker.Direction, Vector3.up);
+
+        // Positive is to the right, and a clockwise turn on the screen is negative in z.
+        trackArrow.localEulerAngles = new Vector3(0f, 0f, -angle);
+    }
+
+    // The text is written only when it changes, so no garbage is made each frame.
+    private void UpdatePrompt()
+    {
+        string text = sensor != null ? sensor.CurrentPrompt : string.Empty;
+        if (text == shownPrompt)
+            return;
+
+        shownPrompt = text;
+        bool has = !string.IsNullOrEmpty(text);
+
+        if (promptRoot != null)
+            promptRoot.SetActive(has);
+
+        if (promptText != null && has)
+            promptText.text = text;
+    }
+
+    // Unscaled time, so a message still fades while the game is paused.
+    private void UpdateStatus()
+    {
+        if (statusGroup == null)
+            return;
+
+        if (statusLeft > 0f)
+            statusLeft = Mathf.Max(0f, statusLeft - Time.unscaledDeltaTime);
+
+        if (statusFade > 0f)
+            statusGroup.alpha = Mathf.Clamp01(statusLeft / statusFade);
+        else
+            statusGroup.alpha = statusLeft > 0f ? 1f : 0f;
+    }
+}

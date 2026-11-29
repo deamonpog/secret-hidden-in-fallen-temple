@@ -6,5 +6,6 @@ public enum GameState
     Playing,
     Paused,
     Completed,
-    Failed
+    Failed,
+    Title
 }
