@@ -42,8 +42,18 @@ public class MenuController : MonoBehaviour
     [SerializeField] private Button quitButton;
 
     [Header("Settings panel")]
-    [SerializeField] private Button rotateModeButton;
-    [SerializeField] private TMP_Text rotateModeLabel;
+    [Tooltip("Left tab: the mouse turns the camera (Locked cursor).")]
+    [SerializeField] private Button rotateLockedTab;
+    [SerializeField] private TMP_Text rotateLockedLabel;
+    [Tooltip("Right tab: hold the middle mouse button to turn (Hold to rotate).")]
+    [SerializeField] private Button rotateHoldTab;
+    [SerializeField] private TMP_Text rotateHoldLabel;
+    [SerializeField] private Sprite leftTabSelected;
+    [SerializeField] private Sprite leftTabNotSelected;
+    [SerializeField] private Sprite rightTabSelected;
+    [SerializeField] private Sprite rightTabNotSelected;
+    [SerializeField] private Color tabTextSelected = new Color(0.1f, 0.1f, 0.1f, 1f);
+    [SerializeField] private Color tabTextNotSelected = new Color(1f, 0.976f, 0.894f, 1f);
     [SerializeField] private Slider masterSlider;
     [SerializeField] private Slider musicSlider;
     [SerializeField] private Slider ambienceSlider;
@@ -62,6 +72,13 @@ public class MenuController : MonoBehaviour
 
     [Header("Win panel")]
     [SerializeField] private TMP_Text winStarsText;
+
+    // The centre star stands for the Secret and is always filled in the scene. The side stars
+    // fill one per bonus star, counted as the stars beyond the first.
+    [SerializeField] private Image winStarLeft;
+    [SerializeField] private Image winStarRight;
+    [SerializeField] private Sprite smallStarFilled;
+    [SerializeField] private Sprite smallStarEmpty;
     [SerializeField] private TMP_Text winSeedText;
     [SerializeField] private Button playAgainButton;
     [SerializeField] private Button winTitleButton;
@@ -122,7 +139,7 @@ public class MenuController : MonoBehaviour
     private void OnEnable()
     {
         gameManager.StateChanged += OnStateChanged;
-        GameSettings.RotateModeChanged += RefreshRotateLabel;
+        GameSettings.RotateModeChanged += RefreshRotateTabs;
 
         Bind(titlePlayButton, OnPlay);
         Bind(titleHowToPlayButton, OnHowToPlay);
@@ -136,7 +153,8 @@ public class MenuController : MonoBehaviour
         Bind(quitToTitleButton, OnQuitToTitle);
         Bind(quitButton, OnQuit);
 
-        Bind(rotateModeButton, OnRotateMode);
+        Bind(rotateLockedTab, OnRotateLocked);
+        Bind(rotateHoldTab, OnRotateHold);
         Bind(settingsBackButton, OnBack);
         Bind(howToPlayBackButton, OnBack);
         Bind(creditsBackButton, OnBack);
@@ -154,7 +172,7 @@ public class MenuController : MonoBehaviour
     private void OnDisable()
     {
         gameManager.StateChanged -= OnStateChanged;
-        GameSettings.RotateModeChanged -= RefreshRotateLabel;
+        GameSettings.RotateModeChanged -= RefreshRotateTabs;
 
         Unbind(titlePlayButton, OnPlay);
         Unbind(titleHowToPlayButton, OnHowToPlay);
@@ -168,7 +186,8 @@ public class MenuController : MonoBehaviour
         Unbind(quitToTitleButton, OnQuitToTitle);
         Unbind(quitButton, OnQuit);
 
-        Unbind(rotateModeButton, OnRotateMode);
+        Unbind(rotateLockedTab, OnRotateLocked);
+        Unbind(rotateHoldTab, OnRotateHold);
         Unbind(settingsBackButton, OnBack);
         Unbind(howToPlayBackButton, OnBack);
         Unbind(creditsBackButton, OnBack);
@@ -187,7 +206,7 @@ public class MenuController : MonoBehaviour
 
     private void Start()
     {
-        RefreshRotateLabel();
+        RefreshRotateTabs();
         RefreshVolumeSliders();
     }
 
@@ -244,9 +263,14 @@ public class MenuController : MonoBehaviour
 
     private void ShowWin()
     {
+        // The first star is the Secret's. Every star beyond it came from a bonus shrine.
+        int bonusStars = Mathf.Clamp(gameManager.Stars - 1, 0, GameManager.MaxStars - 1);
+        SetSprite(winStarLeft, bonusStars >= 1 ? smallStarFilled : smallStarEmpty);
+        SetSprite(winStarRight, bonusStars >= 2 ? smallStarFilled : smallStarEmpty);
+
         if (winStarsText != null)
         {
-            winStarsText.text = $"{gameManager.Stars} / {GameManager.MaxStars} stars";
+            winStarsText.text = StarSentence(bonusStars);
         }
         if (winSeedText != null)
         {
@@ -283,6 +307,21 @@ public class MenuController : MonoBehaviour
         }
 
         label.text = lines[Random.Range(0, lines.Count)];
+    }
+
+    /// <summary>The sentence under the win stars, written to match the stars on screen.</summary>
+    private static string StarSentence(int bonusStars)
+    {
+        int stars = 1 + bonusStars;
+        switch (bonusStars)
+        {
+            case 0:
+                return $"{stars} of {GameManager.MaxStars} stars. One for the Secret. Bonus shrines give the other two.";
+            case 1:
+                return $"{stars} of {GameManager.MaxStars} stars. One for the Secret, one for a bonus shrine.";
+            default:
+                return $"{stars} of {GameManager.MaxStars} stars. One for the Secret, one for each bonus shrine.";
+        }
     }
 
     /// <summary>Puts the sprite into the image. A missing image or sprite leaves the scene's sprite as it is.</summary>
@@ -368,11 +407,14 @@ public class MenuController : MonoBehaviour
         gameManager.QuitToTitle();
     }
 
-    private void OnRotateMode()
+    private void OnRotateLocked()
     {
-        GameSettings.RotateMode = GameSettings.RotateMode == CameraRotateMode.LockedCursor
-            ? CameraRotateMode.HoldToRotate
-            : CameraRotateMode.LockedCursor;
+        GameSettings.RotateMode = CameraRotateMode.LockedCursor;
+    }
+
+    private void OnRotateHold()
+    {
+        GameSettings.RotateMode = CameraRotateMode.HoldToRotate;
     }
 
     private void OnMasterVolume(float value)
@@ -404,16 +446,25 @@ public class MenuController : MonoBehaviour
 #endif
     }
 
-    private void RefreshRotateLabel()
+    /// <summary>Shows the tab of the saved rotate mode as selected and the other as not selected.</summary>
+    private void RefreshRotateTabs()
     {
-        if (rotateModeLabel == null)
-        {
-            return;
-        }
+        bool locked = GameSettings.RotateMode == CameraRotateMode.LockedCursor;
+        SetTab(rotateLockedTab, rotateLockedLabel, locked, leftTabSelected, leftTabNotSelected);
+        SetTab(rotateHoldTab, rotateHoldLabel, !locked, rightTabSelected, rightTabNotSelected);
+    }
 
-        rotateModeLabel.text = GameSettings.RotateMode == CameraRotateMode.LockedCursor
-            ? "Camera rotation: Locked cursor"
-            : "Camera rotation: Hold to rotate";
+    /// <summary>Swaps a tab's own image and its label color for its selected or not selected look.</summary>
+    private void SetTab(Button tab, TMP_Text label, bool selected, Sprite selectedSprite, Sprite notSelectedSprite)
+    {
+        if (tab != null)
+        {
+            SetSprite(tab.image, selected ? selectedSprite : notSelectedSprite);
+        }
+        if (label != null)
+        {
+            label.color = selected ? tabTextSelected : tabTextNotSelected;
+        }
     }
 
     /// <summary>Moves the four sliders to the saved volumes without raising their change events.</summary>
