@@ -1,0 +1,42 @@
+<size=140%><b>SHIFT</b></size>
+Secret Hidden in Fallen Temple
+Made for Game Off 2026
+
+<b>Design and programming</b>
+Chathura Jayalath
+
+<b>Art, UI and HUD</b>
+Anjalee Srimaalee
+
+<b>3D models</b>
+KayKit characters by Kay Lousberg [licence]
+Simple Nature Pack by [author] [licence]
+Low Poly Food Lite by [author] [licence]
+Ceylon temple models by [author] [licence]
+Sabertooth by [author] [licence]
+Squirrel by [author] [licence]
+
+<b>Fonts</b>
+Wimzik by Dmitri Zdorov (dimka.com/fonts), SIL Open Font License 1.1
+Baloo 2 by the Baloo 2 Project Authors (Ek Type), SIL Open Font License 1.1
+
+<b>Sound</b>
+"Epic Tribal Drums" by Mattc90 (freesound.org/s/264284), CC BY 4.0
+Sound effects by Little Robot Sound Factory, www.littlerobotsoundfactory.com, CC BY 3.0
+
+<b>More sound, CC0, with thanks</b>
+Kenney: Impact Sounds and Interface Sounds (kenney.nl)
+Swishes Sound Pack by artisticdude (opengameart.org)
+Magic Spell SFX by JaggedStone (opengameart.org)
+Male Grunt/Yelling Sounds by HaelDB (opengameart.org)
+Birds and Wind - Ambient by Spring Spring (opengameart.org)
+Dark Cave Drone by Kinoton (freesound.org)
+Big Singing Bowl by Garuda1982 (freesound.org)
+temple_bell_002 by tec_studio (freesound.org)
+
+<b>Sound from Pixabay (Pixabay Content License)</b>
+Grunt, oof and apple bite sounds by freesound_community
+Male death sound by vinodadora
+
+<b>Made with</b>
+Unity 6

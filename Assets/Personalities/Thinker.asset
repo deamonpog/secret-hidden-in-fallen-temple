@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca2f7ff0e7fb72e4ea003554b6738c87, type: 3}
+  m_Name: Thinker
+  m_EditorClassIdentifier: Assembly-CSharp::PersonalityProfile
+  personality: 2
+  displayName: Thinker
+  speedMultiplier: 0.8
+  baseVisionRadius: 12
+  ability1: 4
+  ability2: 5
+  volumeProfile: {fileID: 11400000, guid: 87d740768dd9ddf43b5b582210ddfd5d, type: 2}
+  fogTint: {r: 0.25, g: 0.25, b: 0.25, a: 1}
+  ambientClip: {fileID: 8300000, guid: ed615aec431abbd4dada48827d5cbe7d, type: 3}
+  color: {r: 0, g: 0.7764706, b: 0.654902, a: 1}
+  emblem: {fileID: 21300000, guid: 7bbdae92addd9a04f9401f672db15553, type: 3}
+  emblemFrame: {fileID: 21300000, guid: 5656eec5e76a7164199d7f29204ae0b9, type: 3}
+  loseHeadlines:
+  - Your thoughts went quiet
+  - Your eyes closed at last
+  - The puzzle went unsolved
+  loseLines:
+  - You fell as the Thinker. The forest will be different next time.
+  - The Thinker saw it too late. A new forest waits.
+  - The Thinker's clarity faded. Try another.

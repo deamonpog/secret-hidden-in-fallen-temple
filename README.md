@@ -1,6 +1,6 @@
 ## License
 
-Copyright © 2026 Chathura and Anjali. All rights reserved.
+Copyright © 2026 Chathura Jayalath and Anjalee Srimaalee. All rights reserved.
 
 SHIFT: Secret Hidden In Fallen Temple is an independently developed proprietary game with publicly available source code. This project is not open source.
 

@@ -2,11 +2,11 @@
 
 **SHIFT: Secret Hidden In Fallen Temple**
 
-Copyright © 2026 Chathura and Anjali. All rights reserved.
+Copyright © 2026 Chathura Jayalath and Anjalee Srimaalee. All rights reserved.
 
 ## 1. Ownership
 
-The original source code, artwork, characters, narratives, game content, documentation, and other copyrightable materials associated with this project are jointly owned by Chathura and Anjali, hereafter referred to as the "Copyright Holders," unless otherwise indicated.
+The original source code, artwork, characters, narratives, game content, documentation, and other copyrightable materials associated with this project are jointly owned by Chathura Jayalath and Anjalee Srimaalee, hereafter referred to as the "Copyright Holders," unless otherwise indicated.
 
 ## 2. Public Availability
 
