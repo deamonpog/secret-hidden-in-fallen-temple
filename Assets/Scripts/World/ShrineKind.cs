@@ -2,5 +2,7 @@
 public enum ShrineKind
 {
     Normal,
-    Secret
+    Secret,
+    BonusSpeed,
+    BonusVision
 }

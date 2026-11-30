@@ -77,6 +77,12 @@ public class WorldGenerator : MonoBehaviour
     // The Secret stays at least this far inside the border band, so its chains have room.
     [SerializeField] private float secretEdgeMargin = 15f;
 
+    // Optional bonus shrines, one of each per level when assigned (system 18).
+    [SerializeField] private Shrine bonusSpeedShrinePrefab;
+    [SerializeField] private Shrine bonusVisionShrinePrefab;
+    // Bonus shrines keep at least this distance from the spawn point.
+    [SerializeField] private float bonusMinFromSpawn = 25f;
+
     [Header("Level objects")]
     [SerializeField] private GameObject[] borderPrefabs;
     [SerializeField] private GameObject[] treePrefabs;
@@ -245,6 +251,7 @@ public class WorldGenerator : MonoBehaviour
         bushSpacing = Mathf.Max(0.1f, bushSpacing);
         smallSpacing = Mathf.Max(0.1f, smallSpacing);
         characterSpacing = Mathf.Max(0.1f, characterSpacing);
+        bonusMinFromSpawn = Mathf.Max(0f, bonusMinFromSpawn);
     }
 
     private bool ReferencesReady()
@@ -409,6 +416,27 @@ public class WorldGenerator : MonoBehaviour
             }
         }
 
+        return PlaceBonusShrine(bonusSpeedShrinePrefab) && PlaceBonusShrine(bonusVisionShrinePrefab);
+    }
+
+    // Places one bonus shrine on a free grid spot at least bonusMinFromSpawn from the spawn
+    // point. It is active from the start and leads nowhere. A missing prefab is skipped.
+    // Returns false when no spot is free, so the attempt is retried with the next seed.
+    private bool PlaceBonusShrine(Shrine prefab)
+    {
+        if (prefab == null)
+        {
+            return true;
+        }
+
+        List<Vector3> spots = GridSpots(chains * shrinesPerChain, shrineSpacing);
+        if (!TakeSpot(spots, shrineSpacing, bonusMinFromSpawn, false, out Vector3 position))
+        {
+            return false;
+        }
+
+        Shrine shrine = SpawnShrine(prefab, position);
+        shrine.Configure(gameManager, 0, null, true);
         return true;
     }
 
