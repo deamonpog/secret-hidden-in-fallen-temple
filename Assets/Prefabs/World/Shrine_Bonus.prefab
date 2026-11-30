@@ -144,7 +144,7 @@ MonoBehaviour:
   next: {fileID: 0}
   startsActive: 0
   bonusMultiplier: 1.2
-  shrineRenderer: {fileID: 4544998181984046425}
+  shrineRenderer: {fileID: 2499636493523578754}
   inactiveEmission: {r: 0, g: 0, b: 0, a: 1}
   activeEmission: {r: 1, g: 0.8, b: 0.2, a: 1}
   satisfiedEmission: {r: 0.3, g: 1, b: 0.4, a: 1}
@@ -245,11 +245,6 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: ea3865e82ecf246a9bfaaa34266cc2b3, type: 3}
---- !u!23 &4544998181984046425 stripped
-MeshRenderer:
-  m_CorrespondingSourceObject: {fileID: 5267749395796549594, guid: ea3865e82ecf246a9bfaaa34266cc2b3, type: 3}
-  m_PrefabInstance: {fileID: 8505573387480846979}
-  m_PrefabAsset: {fileID: 0}
 --- !u!4 &6862840506598147085 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 2969113477332735630, guid: ea3865e82ecf246a9bfaaa34266cc2b3, type: 3}

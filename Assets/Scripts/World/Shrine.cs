@@ -44,6 +44,7 @@ public class Shrine : MonoBehaviour, IInteractable
 
     public ShrineKind Kind => kind;
     public int Tier => tier;
+    public int FlowersRequired => flowersRequired;
     public bool Active { get; private set; }
     public bool Satisfied { get; private set; }
 
