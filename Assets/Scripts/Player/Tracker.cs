@@ -4,17 +4,22 @@ using UnityEngine.AI;
 
 /// <summary>
 /// Handles the Track button. A press spends one clue point and, for a few seconds, gives the
-/// direction to the nearest active shrine of the lowest tier. The direction follows the
-/// NavMesh path, so it bends around obstacles. A press with no target costs nothing.
+/// direction to the nearest active shrine of the lowest tier. The same press also points, for
+/// the same time, to each unused bonus shrine whose bonus clue the player holds; bonus clues
+/// are kept, not spent. Directions follow the NavMesh path, so they bend around obstacles.
+/// A press with no main target costs nothing.
 /// </summary>
 [RequireComponent(typeof(Player))]
 [RequireComponent(typeof(PlayerInputReader))]
 public class Tracker : MonoBehaviour
 {
-    // Why a press of the Track button did nothing.
+    // Why a press of the Track button did nothing on the main tracker.
     public enum Failure { NoTarget, NoCluePoint }
 
-    // Raised when a press does nothing, so the HUD can say why.
+    // Bonus tracker slots: 0 follows BonusClue1 (speed shrine), 1 follows BonusClue2 (vision shrine).
+    public const int BonusSlots = 2;
+
+    // Raised when a press does nothing on the main tracker, so the HUD can say why.
     public event Action<Failure> Failed;
 
     [SerializeField] private GameManager gameManager;
@@ -28,16 +33,38 @@ public class Tracker : MonoBehaviour
     private NavMeshPath path;
     private float secondsLeft;
 
-    // True while the direction is being shown.
+    private readonly Shrine[] bonusTargets = new Shrine[BonusSlots];
+    private readonly Vector3[] bonusDirections = new Vector3[BonusSlots];
+    private readonly float[] bonusSecondsLeft = new float[BonusSlots];
+
+    // True while the main direction is being shown.
     public bool Active => secondsLeft > 0f;
 
-    // Flat unit vector toward the target, or zero when there is none.
+    // Flat unit vector toward the main target, or zero when there is none.
     public Vector3 Direction { get; private set; }
 
-    // The shrine being tracked, or null when nothing is shown.
+    // The shrine the main tracker points at, or null when nothing is shown.
     public Shrine Target { get; private set; }
 
     public float SecondsLeft => secondsLeft;
+
+    // True while the bonus tracker in this slot is being shown.
+    public bool BonusActive(int slot)
+    {
+        return bonusSecondsLeft[slot] > 0f;
+    }
+
+    // Flat unit vector toward the bonus shrine of this slot, or zero when there is none.
+    public Vector3 BonusDirection(int slot)
+    {
+        return bonusDirections[slot];
+    }
+
+    // The bonus clue a slot follows.
+    public static ItemType BonusClueFor(int slot)
+    {
+        return slot == 0 ? ItemType.BonusClue1 : ItemType.BonusClue2;
+    }
 
     private void Awake()
     {
@@ -69,11 +96,23 @@ public class Tracker : MonoBehaviour
         sampleDistance = Mathf.Max(0.1f, sampleDistance);
     }
 
-    // Counts down the display time and keeps the direction up to date while it shows.
+    // Counts down the display times and keeps the shown directions up to date.
     private void Update()
     {
+        UpdateMain();
+
+        for (int slot = 0; slot < BonusSlots; slot++)
+        {
+            UpdateBonus(slot);
+        }
+    }
+
+    private void UpdateMain()
+    {
         if (!Active)
+        {
             return;
+        }
 
         secondsLeft -= Time.deltaTime;
         if (secondsLeft <= 0f)
@@ -84,14 +123,35 @@ public class Tracker : MonoBehaviour
             return;
         }
 
-        UpdateDirection();
+        Direction = DirectionTo(Target);
+    }
 
-        // Visible in the Scene view until the HUD arrow exists.
-        Debug.DrawRay(transform.position + Vector3.up, Direction * 3f, Color.cyan);
+    // Counts down one bonus tracker and stops it early once its shrine has been used.
+    private void UpdateBonus(int slot)
+    {
+        if (!BonusActive(slot))
+        {
+            return;
+        }
+
+        bonusSecondsLeft[slot] -= Time.deltaTime;
+        Shrine target = bonusTargets[slot];
+        if (bonusSecondsLeft[slot] <= 0f || target == null || target.Satisfied)
+        {
+            bonusSecondsLeft[slot] = 0f;
+            bonusTargets[slot] = null;
+            bonusDirections[slot] = Vector3.zero;
+            return;
+        }
+
+        bonusDirections[slot] = DirectionTo(target);
     }
 
     private void OnTrackPressed()
     {
+        // Bonus trackers cost nothing, so they start even when the main tracker cannot.
+        StartBonusTrackers();
+
         Shrine target = FindTarget();
         if (target == null)
         {
@@ -107,11 +167,50 @@ public class Tracker : MonoBehaviour
 
         Target = target;
         secondsLeft = showSeconds;
-        UpdateDirection();
+        Direction = DirectionTo(Target);
         player.RegisterCountedAction();
     }
 
-    // Returns the active, unsatisfied shrine with the lowest tier, nearest first on a tie.
+    // Starts each bonus tracker whose bonus clue the player holds and whose shrine is
+    // still unused. The clue stays with the player.
+    private void StartBonusTrackers()
+    {
+        for (int slot = 0; slot < BonusSlots; slot++)
+        {
+            ItemType clue = BonusClueFor(slot);
+            if (player.Count(clue) <= 0)
+            {
+                continue;
+            }
+
+            Shrine shrine = FindBonusShrine(clue);
+            if (shrine == null)
+            {
+                continue;
+            }
+
+            bonusTargets[slot] = shrine;
+            bonusSecondsLeft[slot] = showSeconds;
+            bonusDirections[slot] = DirectionTo(shrine);
+        }
+    }
+
+    // Returns the active, unused bonus shrine tracked by this clue, or null.
+    private Shrine FindBonusShrine(ItemType clue)
+    {
+        foreach (Shrine shrine in gameManager.Shrines)
+        {
+            if (shrine.IsBonus && shrine.BonusClue == clue && shrine.Active && !shrine.Satisfied)
+            {
+                return shrine;
+            }
+        }
+
+        return null;
+    }
+
+    // Returns the active, unsatisfied normal or secret shrine with the lowest tier, nearest
+    // first on a tie. Bonus shrines are left to the bonus trackers.
     private Shrine FindTarget()
     {
         Shrine best = null;
@@ -119,8 +218,10 @@ public class Tracker : MonoBehaviour
 
         foreach (Shrine shrine in gameManager.Shrines)
         {
-            if (!shrine.Active || shrine.Satisfied)
+            if (shrine.IsBonus || !shrine.Active || shrine.Satisfied)
+            {
                 continue;
+            }
 
             float distance = (shrine.transform.position - transform.position).sqrMagnitude;
             bool better = best == null
@@ -137,12 +238,12 @@ public class Tracker : MonoBehaviour
         return best;
     }
 
-    // Aims at the first corner of the NavMesh path, or straight at the shrine when
-    // there is no path.
-    private void UpdateDirection()
+    // Aims at the first corner of the NavMesh path to the shrine, or straight at the shrine
+    // when there is no path. Returns a flat unit vector, or zero.
+    private Vector3 DirectionTo(Shrine target)
     {
         Vector3 from = transform.position;
-        Vector3 to = Target.transform.position;
+        Vector3 to = target.transform.position;
         Vector3 aim = to;
 
         if (NavMesh.SamplePosition(from, out NavMeshHit start, sampleDistance, NavMesh.AllAreas)
@@ -155,6 +256,6 @@ public class Tracker : MonoBehaviour
 
         Vector3 flat = aim - from;
         flat.y = 0f;
-        Direction = flat.sqrMagnitude > 0.0001f ? flat.normalized : Vector3.zero;
+        return flat.sqrMagnitude > 0.0001f ? flat.normalized : Vector3.zero;
     }
 }

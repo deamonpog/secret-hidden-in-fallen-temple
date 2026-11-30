@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 4579403606155363321}
   - component: {fileID: 2499636493523578754}
   m_Layer: 0
-  m_Name: Cylinder
+  m_Name: Halo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -143,6 +143,7 @@ MonoBehaviour:
   flowersRequired: 3
   next: {fileID: 0}
   startsActive: 0
+  bonusMultiplier: 1.2
   shrineRenderer: {fileID: 4544998181984046425}
   inactiveEmission: {r: 0, g: 0, b: 0, a: 1}
   activeEmission: {r: 1, g: 0.8, b: 0.2, a: 1}

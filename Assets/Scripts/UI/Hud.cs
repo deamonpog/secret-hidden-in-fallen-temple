@@ -98,6 +98,12 @@ public class Hud : MonoBehaviour
     [SerializeField] private Image trackRing;
     [SerializeField] private RectTransform trackArrow;
 
+    // Small arrows beside the main one: element 0 for BonusClue1 (speed shrine),
+    // element 1 for BonusClue2 (vision shrine).
+    [SerializeField] private GameObject[] bonusTrackRoots = new GameObject[Tracker.BonusSlots];
+    [SerializeField] private Image[] bonusTrackRings = new Image[Tracker.BonusSlots];
+    [SerializeField] private RectTransform[] bonusTrackArrows = new RectTransform[Tracker.BonusSlots];
+
     [Header("Interact prompt")]
     [SerializeField] private GameObject promptRoot;
     [SerializeField] private Image promptFrame;
@@ -337,6 +343,10 @@ public class Hud : MonoBehaviour
         SetSprite(actionBackground, skin.actionBackground);
         SetSprite(healthIcon, skin.healthIcon);
         SetSprite(trackRing, skin.trackRing);
+        foreach (Image ring in bonusTrackRings)
+        {
+            SetSprite(ring, skin.trackRing);
+        }
         SetSprite(promptFrame, skin.promptFrame);
         SetSprite(promptKeyFrame, skin.promptKeyFrame);
 
@@ -473,22 +483,40 @@ public class Hud : MonoBehaviour
         }
     }
 
-    // Turns the arrow toward the tracked shrine, relative to what the camera sees as up.
+    // Turns the main arrow and the bonus arrows toward their shrines, relative to what the
+    // camera sees as up. Each arrow shows only while its tracker is active.
     private void UpdateTrack()
     {
-        bool show = tracker != null && tracker.Active && tracker.Direction.sqrMagnitude > 0.0001f;
-
-        if (trackRoot != null && trackRoot.activeSelf != show)
-            trackRoot.SetActive(show);
-
-        if (!show || trackArrow == null)
-            return;
-
         if (viewCamera == null)
+        {
             viewCamera = Camera.main;
+        }
 
-        if (viewCamera == null)
+        bool show = tracker != null && tracker.Active;
+        PointArrow(trackRoot, trackArrow, show, show ? tracker.Direction : Vector3.zero);
+
+        for (int slot = 0; slot < Tracker.BonusSlots; slot++)
+        {
+            bool bonusShow = tracker != null && tracker.BonusActive(slot);
+            GameObject root = slot < bonusTrackRoots.Length ? bonusTrackRoots[slot] : null;
+            RectTransform arrow = slot < bonusTrackArrows.Length ? bonusTrackArrows[slot] : null;
+            PointArrow(root, arrow, bonusShow, bonusShow ? tracker.BonusDirection(slot) : Vector3.zero);
+        }
+    }
+
+    // Shows or hides one arrow and turns it toward the direction.
+    private void PointArrow(GameObject root, RectTransform arrow, bool show, Vector3 direction)
+    {
+        show = show && direction.sqrMagnitude > 0.0001f;
+        if (root != null && root.activeSelf != show)
+        {
+            root.SetActive(show);
+        }
+
+        if (!show || arrow == null || viewCamera == null)
+        {
             return;
+        }
 
         // Flat forward of the camera. A camera looking straight down falls back to its up.
         Vector3 forward = viewCamera.transform.forward;
@@ -499,10 +527,10 @@ public class Hud : MonoBehaviour
             forward.y = 0f;
         }
 
-        float angle = Vector3.SignedAngle(forward, tracker.Direction, Vector3.up);
+        float angle = Vector3.SignedAngle(forward, direction, Vector3.up);
 
         // Positive is to the right, and a clockwise turn on the screen is negative in z.
-        trackArrow.localEulerAngles = new Vector3(0f, 0f, -angle);
+        arrow.localEulerAngles = new Vector3(0f, 0f, -angle);
     }
 
     // The text is written only when it changes, so no garbage is made each frame.
