@@ -48,7 +48,7 @@ NavMeshAgent:
   m_AgentTypeID: 0
   m_Radius: 2
   m_Speed: 4
-  m_Acceleration: 1
+  m_Acceleration: 15
   avoidancePriority: 50
   m_AngularSpeed: 360
   m_StoppingDistance: 0
@@ -87,12 +87,13 @@ MonoBehaviour:
   player: {fileID: 0}
   animator: {fileID: 5789735208376130881}
   walkSpeed: 1.5
-  runSpeed: 8
+  runSpeed: 10
   wanderRadius: 6
   idleMinSeconds: 2
   idleMaxSeconds: 5
-  senseRange: 8
-  loseDelay: 2
+  regroupDistance: 0
+  senseRange: 12
+  loseDelay: 4
   safeDistance: 12
   attackRange: 4
   attackDamage: 10
@@ -100,6 +101,11 @@ MonoBehaviour:
   feedPrompt: Feed the lion
   eatSeconds: 5
   distractSeconds: 20
+  huntRange: 10
+  huntCooldown: 60
+  blessCalmSeconds: 30
+  bowSeconds: 2.5
+  retreatDistance: 20
 --- !u!136 &5799536404120756941
 CapsuleCollider:
   m_ObjectHideFlags: 0
