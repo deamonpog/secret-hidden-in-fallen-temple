@@ -109,6 +109,9 @@ public class Hud : MonoBehaviour
     [SerializeField] private Image promptFrame;
     [SerializeField] private Image promptKeyFrame;
     [SerializeField] private TMP_Text promptText;
+    // The key frame and its key letter, hidden while the prompt box shows a hint line.
+    // When empty, the Prompt Key Frame object is hidden instead.
+    [SerializeField] private GameObject promptKeyRoot;
 
     [Header("Items and slots")]
     [SerializeField] private ItemRow[] itemRows;
@@ -133,7 +136,11 @@ public class Hud : MonoBehaviour
     private Skin[] skinByType;
     private Skin skin;
     private string shownPrompt;
+    // True while the prompt box shows a hint line instead of a prompt.
+    private bool shownHint;
     private float statusLeft;
+    // True once the level number was shown at the start of play.
+    private bool levelShown;
 
     private void Awake()
     {
@@ -202,7 +209,9 @@ public class Hud : MonoBehaviour
         personality.ActionCounted += OnActionCounted;
         player.Health.Changed += OnHealthChanged;
         player.InventoryChanged += OnInventoryChanged;
+        player.StatusRequested += ShowStatus;
         gameManager.StarsChanged += OnStarsChanged;
+        gameManager.StateChanged += OnGameStateChanged;
 
         if (tracker != null)
             tracker.Failed += OnTrackFailed;
@@ -223,10 +232,16 @@ public class Hud : MonoBehaviour
             player.Health.Changed -= OnHealthChanged;
 
         if (player != null)
+        {
             player.InventoryChanged -= OnInventoryChanged;
+            player.StatusRequested -= ShowStatus;
+        }
 
         if (gameManager != null)
+        {
             gameManager.StarsChanged -= OnStarsChanged;
+            gameManager.StateChanged -= OnGameStateChanged;
+        }
 
         if (tracker != null)
             tracker.Failed -= OnTrackFailed;
@@ -259,6 +274,18 @@ public class Hud : MonoBehaviour
         statusSeconds = Mathf.Max(0f, statusSeconds);
         statusFade = Mathf.Clamp(statusFade, 0f, statusSeconds);
         notReadyMinSeconds = Mathf.Max(0f, notReadyMinSeconds);
+    }
+
+    // Shows the level number on the status line when play first starts.
+    private void OnGameStateChanged(GameState state)
+    {
+        if (state != GameState.Playing || levelShown)
+        {
+            return;
+        }
+
+        levelShown = true;
+        ShowStatus("Level " + gameManager.Level + " of " + gameManager.LevelCount);
     }
 
     // Shows a message in the status line for statusSeconds, fading out at the end.
@@ -533,21 +560,53 @@ public class Hud : MonoBehaviour
         arrow.localEulerAngles = new Vector3(0f, 0f, -angle);
     }
 
-    // The text is written only when it changes, so no garbage is made each frame.
+    // Shows the prompt of the current target. With no target it shows the sensor's hint line,
+    // such as "You already have my clue", with the key hidden. The text is written only when
+    // it changes, so no garbage is made each frame.
     private void UpdatePrompt()
     {
-        string text = sensor != null ? sensor.CurrentPrompt : string.Empty;
-        if (text == shownPrompt)
+        string text = string.Empty;
+        bool hint = false;
+
+        if (sensor != null)
+        {
+            text = sensor.CurrentPrompt;
+            if (string.IsNullOrEmpty(text))
+            {
+                text = sensor.CurrentRefusal;
+                hint = !string.IsNullOrEmpty(text);
+            }
+        }
+
+        if (text == shownPrompt && hint == shownHint)
+        {
             return;
+        }
 
         shownPrompt = text;
+        shownHint = hint;
         bool has = !string.IsNullOrEmpty(text);
 
         if (promptRoot != null)
+        {
             promptRoot.SetActive(has);
+        }
+
+        GameObject keyRoot = promptKeyRoot;
+        if (keyRoot == null && promptKeyFrame != null)
+        {
+            keyRoot = promptKeyFrame.gameObject;
+        }
+
+        if (keyRoot != null)
+        {
+            keyRoot.SetActive(!hint);
+        }
 
         if (promptText != null && has)
+        {
             promptText.text = text;
+        }
     }
 
     // Unscaled time, so a message still fades while the game is paused.

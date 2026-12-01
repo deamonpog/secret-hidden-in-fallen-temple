@@ -28,5 +28,6 @@ public enum SfxCue
     ShiftToC,
     Win,
     Lose,
-    BonusClueGained
+    BonusClueGained,
+    SecretRevealed
 }

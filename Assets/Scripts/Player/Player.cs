@@ -21,6 +21,10 @@ public class Player : MonoBehaviour
     [Header("Hiding")]
     // Movement input length above which the player stops hiding.
     [SerializeField] private float hideBreakInput = 0.1f;
+    // Speed multiplier while crawling inside a bush.
+    [SerializeField] private float crawlSpeedMultiplier = 0.35f;
+    // Crawling farther than this from the middle of the bush ends the hiding.
+    [SerializeField] private float crawlRadius = 1.5f;
 
     [Header("Consuming")]
     // Each consume button is tied to one item. An item that cannot be consumed leaves its slot unused.
@@ -38,6 +42,10 @@ public class Player : MonoBehaviour
     // Keys that identify who set a multiplier, so each source can replace or remove its own.
     private readonly object personalityKey = new object();
     private readonly object boostKey = new object();
+    private readonly object crawlKey = new object();
+
+    // Where the player landed in the bush. Crawling is measured from here.
+    private Vector3 crawlCenter;
 
     private PlayerInputReader input;
 
@@ -60,6 +68,9 @@ public class Player : MonoBehaviour
     // True while the player stands on a stone. Set by Stone. Movement input is ignored.
     public bool Climbing { get; set; }
 
+    // True while hiding in a bush, where the player may crawl slowly.
+    public bool Crawling { get; private set; }
+
     // True when creatures should not see the player: hiding, or the Invisible ability.
     public bool IsConcealed => Hidden || (Abilities != null && Abilities.IsInvisible);
 
@@ -72,6 +83,9 @@ public class Player : MonoBehaviour
 
     // Raised after an item was consumed, with the item.
     public event Action<ItemType> Consumed;
+
+    // Raised with a short message for the HUD status line, so world objects never talk to the UI.
+    public event Action<string> StatusRequested;
 
     private void Awake()
     {
@@ -121,8 +135,7 @@ public class Player : MonoBehaviour
     {
         Speed.Tick(Time.deltaTime);
         Vision.Tick(Time.deltaTime);
-        if (Hidden && input.Move.sqrMagnitude > hideBreakInput * hideBreakInput)
-            StopHiding();
+        UpdateHiding();
     }
 
     // Keeps the tuning values in a sensible range when they are edited in the inspector.
@@ -134,6 +147,33 @@ public class Player : MonoBehaviour
         boostMultiplier = Mathf.Max(0f, boostMultiplier);
         boostDuration = Mathf.Max(0f, boostDuration);
         hideBreakInput = Mathf.Clamp01(hideBreakInput);
+        crawlSpeedMultiplier = Mathf.Clamp(crawlSpeedMultiplier, 0.05f, 1f);
+        crawlRadius = Mathf.Max(0.1f, crawlRadius);
+    }
+
+
+    // Ends the hiding when the player moves (behind a stone) or crawls out of reach (in a
+    // bush). Nothing is checked while the player is still hopping into the bush.
+    private void UpdateHiding()
+    {
+        if (!Hidden || Movement.Hopping)
+        {
+            return;
+        }
+
+        if (Crawling)
+        {
+            Vector3 offset = transform.position - crawlCenter;
+            offset.y = 0f;
+            if (offset.sqrMagnitude > crawlRadius * crawlRadius)
+            {
+                StopHiding();
+            }
+        }
+        else if (input.Move.sqrMagnitude > hideBreakInput * hideBreakInput)
+        {
+            StopHiding();
+        }
     }
 
     // Returns how many of the item the player carries.
@@ -210,8 +250,19 @@ public class Player : MonoBehaviour
         if (Hidden && HideSpot == spot)
             return;
 
+        EndCrawl();
         Hidden = true;
         HideSpot = spot;
+    }
+
+    // Starts hiding in a bush where the player may crawl: speed drops to crawlSpeedMultiplier
+    // and the hiding ends once the player is more than crawlRadius from center.
+    public void HideCrawling(Transform spot, Vector3 center)
+    {
+        Hide(spot);
+        Crawling = true;
+        crawlCenter = center;
+        Speed.SetModifier(crawlKey, crawlSpeedMultiplier);
     }
 
     // Stops hiding.
@@ -219,6 +270,24 @@ public class Player : MonoBehaviour
     {
         Hidden = false;
         HideSpot = null;
+        EndCrawl();
+    }
+
+    // Shows a message on the HUD status line.
+    public void ShowStatus(string message)
+    {
+        StatusRequested?.Invoke(message);
+    }
+
+    private void EndCrawl()
+    {
+        if (!Crawling)
+        {
+            return;
+        }
+
+        Crawling = false;
+        Speed.RemoveModifier(crawlKey);
     }
 
     // Reports one successful action to the personality cycle.

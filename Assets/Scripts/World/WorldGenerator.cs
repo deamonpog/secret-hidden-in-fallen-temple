@@ -94,6 +94,73 @@ public class WorldGenerator : MonoBehaviour
         }
     }
 
+    // An open edge between two cells of different terrace heights. The ground ramps
+    // linearly across the wall line from the height before it (the smaller coordinate) to
+    // the height after it, within half of the ramp length on each side.
+    private struct Ramp
+    {
+        // True when the wall line runs north to south, so the ramp is crossed along x.
+        public bool crossesX;
+        // World x (crossesX) or z of the wall line.
+        public float line;
+        // World z (crossesX) or x where the opening starts and ends along the line.
+        public float from;
+        public float to;
+        public float before;
+        public float after;
+        public float half;
+    }
+
+    // One level of the game: the map size, the counts and the terrain options its run uses.
+    [System.Serializable]
+    private class LevelSettings
+    {
+        public string name = "Level";
+        public float mapSize = 100f;
+        public int chains = 1;
+        public int trees = 25;
+        public int stones = 12;
+        public int bushes = 15;
+        public int flowerPlants = 16;
+        public int lairs = 1;
+        public int lairMinSteps = 5;
+        public int guardedGardens = 1;
+        public int hiddenGardens = 1;
+        public int pilgrims = 3;
+        public int monks = 2;
+        public int squirrels = 8;
+        public int scenicSpots = 3;
+        public bool terraces;
+        public bool cliffs;
+
+        public LevelSettings()
+        {
+        }
+
+        public LevelSettings(string name, float mapSize, int chains, int trees, int stones, int bushes,
+                             int flowerPlants, int lairs, int lairMinSteps, int guardedGardens, int hiddenGardens,
+                             int pilgrims, int monks, int squirrels, int scenicSpots, bool terraces, bool cliffs)
+        {
+            this.name = name;
+            this.mapSize = mapSize;
+            this.chains = chains;
+            this.trees = trees;
+            this.stones = stones;
+            this.bushes = bushes;
+            this.flowerPlants = flowerPlants;
+            this.lairs = lairs;
+            this.lairMinSteps = lairMinSteps;
+            this.guardedGardens = guardedGardens;
+            this.hiddenGardens = hiddenGardens;
+            this.pilgrims = pilgrims;
+            this.monks = monks;
+            this.squirrels = squirrels;
+            this.scenicSpots = scenicSpots;
+            this.terraces = terraces;
+            this.cliffs = cliffs;
+        }
+    }
+
     // What a room is used for (G4). Woodland is every room without another role.
     private enum RoomRole
     {
@@ -129,6 +196,13 @@ public class WorldGenerator : MonoBehaviour
     [SerializeField] private NavMeshSurface surface;
     // When not zero, this seed is used instead of the run's seed, to replay one layout.
     [SerializeField] private int debugSeed;
+
+    [Header("Levels")]
+    // When a run starts, GameManager picks a level and its row overrides the map size, the
+    // counts and the terrain options in the inspector below. Empty keeps the inspector values.
+    [SerializeField] private LevelSettings[] levels = DefaultLevels();
+    // Cliff styles (a positive height offset) may be picked for wall runs. Set by the level.
+    [SerializeField] private bool cliffs = true;
 
     [Header("Map")]
     // Side length of the square play area, centered on this object. This object should sit
@@ -181,6 +255,22 @@ public class WorldGenerator : MonoBehaviour
     // Height of the water surface relative to the floor. Water shows wherever the ground lies
     // lower, which is along ravines.
     [SerializeField] private float waterLevel = -2f;
+
+
+    [Header("Terraces (beta)")]
+    // When on, a cliff wall raises one side of its split for good and every region inside
+    // inherits that height, so the map climbs in steps. Openings between heights get ramps.
+    [SerializeField] private bool terraces;
+    // Highest a region may climb above the base floor.
+    [SerializeField] private float maxTerraceHeight = 6f;
+    // Shortest ramp across an opening, half on each side of the wall line.
+    [SerializeField] private float rampLength = 6f;
+    // Meters of ramp per meter of height, so taller steps get longer ramps (up to 90 percent
+    // of a cell) and the slope stays walkable.
+    [SerializeField] private float rampRunPerRise = 1.5f;
+    // Largest height difference across an opening. Higher rooms next to an opening are
+    // lowered until every ramp stays within it, so every ramp can be walked.
+    [SerializeField] private float maxOpeningRise = 6f;
 
     // Style of the four map edges.
     [SerializeField]
@@ -305,6 +395,13 @@ public class WorldGenerator : MonoBehaviour
     // Cells of woodland and garden rooms, where trees, stones, bushes and fruit go.
     private readonly List<int> scatterCells = new List<int>();
     private readonly List<int> woodlandCells = new List<int>();
+
+    // Why candidate spots were turned down since the last ResetClaimCounts, for warnings.
+    private int rejectedOutside;
+    private int rejectedTaken;
+    private int rejectedNearSpawn;
+    private int rejectedNoNavMesh;
+
     // Gizmo marks of the last layout (positions and colors) and chain links as point pairs.
     private readonly List<Vector3> markPoints = new List<Vector3>();
     private readonly List<Color> markColors = new List<Color>();
@@ -324,6 +421,12 @@ public class WorldGenerator : MonoBehaviour
     private readonly List<Stretch> stretches = new List<Stretch>();
     // The stretches whose style changes the ground height.
     private readonly List<Stretch> heightStretches = new List<Stretch>();
+    // The style picked for each wall run, by run index.
+    private BoundaryStyle[] runStyles;
+    // Terrace height of every cell, and the ramps touching each cell (null where none).
+    // Empty while terraces are off.
+    private float[] cellTerrace;
+    private List<Ramp>[] cellRamps;
     // Floor meshes made at runtime. They are not destroyed with their objects, so ClearLevel does it.
     private readonly List<Mesh> groundMeshes = new List<Mesh>();
 
@@ -357,6 +460,39 @@ public class WorldGenerator : MonoBehaviour
             respawnTimes.RemoveAt(i);
             RespawnSquirrel();
         }
+    }
+
+    /// <summary>Number of levels in the level table, at least 1.</summary>
+    public int LevelCount => levels != null && levels.Length > 0 ? levels.Length : 1;
+
+    /// <summary>
+    /// Copies the row of a level (1 to LevelCount) into the map size, counts and terrain
+    /// options. Call it before Generate. Does nothing when the level table is empty.
+    /// </summary>
+    public void ApplyLevel(int level)
+    {
+        if (levels == null || levels.Length == 0)
+        {
+            return;
+        }
+
+        LevelSettings settings = levels[Mathf.Clamp(level, 1, levels.Length) - 1];
+        mapSize = Mathf.Max(cellSize * 4f, settings.mapSize);
+        chains = Mathf.Clamp(settings.chains, 1, 6);
+        trees = Mathf.Max(0, settings.trees);
+        stones = Mathf.Max(0, settings.stones);
+        bushes = Mathf.Max(0, settings.bushes);
+        flowerPlants = Mathf.Max(0, settings.flowerPlants);
+        lairs = Mathf.Max(0, settings.lairs);
+        lairMinSteps = Mathf.Max(0, settings.lairMinSteps);
+        guardedGardens = Mathf.Max(0, settings.guardedGardens);
+        hiddenGardens = Mathf.Max(0, settings.hiddenGardens);
+        pilgrims = Mathf.Max(0, settings.pilgrims);
+        monks = Mathf.Max(0, settings.monks);
+        squirrels = Mathf.Max(0, settings.squirrels);
+        scenicSpots = Mathf.Max(0, settings.scenicSpots);
+        terraces = settings.terraces;
+        cliffs = settings.cliffs;
     }
 
     // Builds the level for the seed. GameManager calls this once at the start of a run.
@@ -444,6 +580,10 @@ public class WorldGenerator : MonoBehaviour
         slopeWidth = Mathf.Max(0.1f, slopeWidth);
         blockerThickness = Mathf.Max(0.1f, blockerThickness);
         blockerHeight = Mathf.Max(0.5f, blockerHeight);
+        maxTerraceHeight = Mathf.Max(0f, maxTerraceHeight);
+        rampLength = Mathf.Max(1f, rampLength);
+        rampRunPerRise = Mathf.Max(1f, rampRunPerRise);
+        maxOpeningRise = Mathf.Max(0.5f, maxOpeningRise);
         lairs = Mathf.Max(0, lairs);
         lairMinSteps = Mathf.Max(0, lairMinSteps);
         lionsPerLair = Mathf.Max(0, lionsPerLair);
@@ -611,6 +751,17 @@ public class WorldGenerator : MonoBehaviour
         return origin + new Vector3(x * cellSize, 0f, y * cellSize);
     }
 
+    // The three levels: a small flat first map with one chain, then larger maps with terraces.
+    private static LevelSettings[] DefaultLevels()
+    {
+        return new[]
+        {
+            new LevelSettings("Level 1", 100f, 1, 25, 12, 15, 16, 1, 5, 1, 1, 3, 2, 8, 3, false, false),
+            new LevelSettings("Level 2", 200f, 2, 60, 28, 35, 32, 2, 8, 2, 2, 6, 3, 16, 6, true, true),
+            new LevelSettings("Level 3", 300f, 3, 110, 50, 60, 40, 3, 8, 2, 3, 8, 4, 24, 8, true, true)
+        };
+    }
+
     // The starting style table: your six boundary types with the weights and split levels
     // from the ideation images. Prefabs are assigned in the inspector.
     private static BoundaryStyle[] DefaultStyles()
@@ -631,10 +782,12 @@ public class WorldGenerator : MonoBehaviour
     private void CollectStretches()
     {
         Vector3 origin = GridOrigin();
+        runStyles = new BoundaryStyle[plan.Runs.Count];
         for (int r = 0; r < plan.Runs.Count; r++)
         {
             MapPlan.WallRun run = plan.Runs[r];
             BoundaryStyle style = PickStyle(run.Level);
+            runStyles[r] = style;
             int i = 0;
             while (i < run.Length)
             {
@@ -654,26 +807,35 @@ public class WorldGenerator : MonoBehaviour
                                            : CornerPoint(origin, run.Line, run.Start + first);
                 Vector3 b = run.Horizontal ? CornerPoint(origin, run.Start + i, run.Line)
                                            : CornerPoint(origin, run.Line, run.Start + i);
-                AddStretch(a, b, style);
+                AddStretch(a, b, style, true);
             }
         }
 
         Vector3 east = new Vector3(plan.Width * cellSize, 0f, 0f);
         Vector3 north = new Vector3(0f, 0f, plan.Height * cellSize);
-        AddStretch(origin, origin + east, perimeterStyle);
-        AddStretch(origin + east, origin + east + north, perimeterStyle);
-        AddStretch(origin + east + north, origin + north, perimeterStyle);
-        AddStretch(origin + north, origin, perimeterStyle);
+        AddStretch(origin, origin + east, perimeterStyle, false);
+        AddStretch(origin + east, origin + east + north, perimeterStyle, false);
+        AddStretch(origin + east + north, origin + north, perimeterStyle, false);
+        AddStretch(origin + north, origin, perimeterStyle, false);
     }
 
-    private void AddStretch(Vector3 a, Vector3 b, BoundaryStyle style)
+    // With terraces on, a cliff run raises a whole side instead of a ridge, so its stretch
+    // does not change the ground height. Ravines and the map edge keep their shape.
+    private void AddStretch(Vector3 a, Vector3 b, BoundaryStyle style, bool fromRun)
     {
         Stretch stretch = new Stretch(a, b, style);
         stretches.Add(stretch);
-        if (style != null && Mathf.Abs(style.heightOffset) > 0.01f)
+        if (style == null || Mathf.Abs(style.heightOffset) <= 0.01f)
         {
-            heightStretches.Add(stretch);
+            return;
         }
+
+        if (terraces && fromRun && style.heightOffset > 0f)
+        {
+            return;
+        }
+
+        heightStretches.Add(stretch);
     }
 
     // A random style allowed on the level, by weight, or null when none is allowed.
@@ -713,9 +875,12 @@ public class WorldGenerator : MonoBehaviour
         return last;
     }
 
-    private static bool StyleAllowed(BoundaryStyle style, int level)
+    // A style may be used on a split level when it has weight, the level is in its range, and
+    // it is not a cliff while the current level has cliffs off.
+    private bool StyleAllowed(BoundaryStyle style, int level)
     {
-        return style != null && style.weight > 0f && level >= style.minLevel && level <= style.maxLevel;
+        return style != null && style.weight > 0f && level >= style.minLevel && level <= style.maxLevel
+               && (cliffs || style.heightOffset <= 0f);
     }
 
     // Builds the floor as square mesh chunks over the plan's area. Every vertex takes its
@@ -742,8 +907,9 @@ public class WorldGenerator : MonoBehaviour
         }
     }
 
-    // Builds one flat quad over the plan's area at waterLevel. It has no collider, so it never
-    // changes the NavMesh or stops the player, and only shows where the ground lies lower.
+    // Builds one mesh with a flat water strip along every ravine stretch, waterLevel below the
+    // lower bank and as wide as the ravine, so water fills only the ravines. It has no collider,
+    // so it never changes the NavMesh or stops the player.
     private void BuildWater()
     {
         if (waterMaterial == null)
@@ -751,32 +917,85 @@ public class WorldGenerator : MonoBehaviour
             return;
         }
 
-        float width = plan.Width * cellSize;
-        float depth = plan.Height * cellSize;
+        List<Vector3> vertices = new List<Vector3>();
+        List<Vector2> uvs = new List<Vector2>();
+        List<int> triangles = new List<int>();
+        // A little wider than the ravine, so the edges always tuck under the banks.
+        float halfWidth = crestHalfWidth + slopeWidth + 0.5f;
+
+        for (int i = 0; i < heightStretches.Count; i++)
+        {
+            Stretch stretch = heightStretches[i];
+            Vector3 along = stretch.b - stretch.a;
+            float length = along.magnitude;
+            if (stretch.style.heightOffset >= 0f || length < 0.01f)
+            {
+                continue;
+            }
+
+            TerraceRange(stretch, out float low, out float high);
+            Vector3 direction = along / length;
+            Vector3 side = new Vector3(-direction.z, 0f, direction.x) * halfWidth;
+            float startReach = WaterEndReach(stretch.a, -direction, low, halfWidth);
+            float endReach = WaterEndReach(stretch.b, direction, low, halfWidth);
+            Vector3 start = stretch.a - direction * startReach - transform.position;
+            Vector3 end = stretch.b + direction * endReach - transform.position;
+            start.y = low + waterLevel;
+            end.y = low + waterLevel;
+            length += startReach + endReach;
+
+            int first = vertices.Count;
+            vertices.Add(start - side);
+            vertices.Add(start + side);
+            vertices.Add(end + side);
+            vertices.Add(end - side);
+            uvs.Add(new Vector2(0f, 0f));
+            uvs.Add(new Vector2(halfWidth * 2f / uvTileSize, 0f));
+            uvs.Add(new Vector2(halfWidth * 2f / uvTileSize, length / uvTileSize));
+            uvs.Add(new Vector2(0f, length / uvTileSize));
+
+            // Two triangles that face up: clockwise when seen from above.
+            bool facesUp = Vector3.Cross(vertices[first + 1] - vertices[first],
+                                         vertices[first + 2] - vertices[first]).y > 0f;
+            int b = facesUp ? 1 : 3;
+            int d = facesUp ? 3 : 1;
+            triangles.Add(first);
+            triangles.Add(first + b);
+            triangles.Add(first + 2);
+            triangles.Add(first);
+            triangles.Add(first + 2);
+            triangles.Add(first + d);
+        }
+
+        if (vertices.Count == 0)
+        {
+            return;
+        }
+
         Mesh mesh = new Mesh();
         mesh.name = "Water";
-        mesh.vertices = new[]
-        {
-            new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, depth),
-            new Vector3(width, 0f, depth), new Vector3(width, 0f, 0f)
-        };
-        mesh.uv = new[]
-        {
-            new Vector2(0f, 0f), new Vector2(0f, depth / uvTileSize),
-            new Vector2(width / uvTileSize, depth / uvTileSize), new Vector2(width / uvTileSize, 0f)
-        };
-        mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(triangles, 0);
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         groundMeshes.Add(mesh);
 
-        GameObject water = new GameObject("WaterPlane");
+        GameObject water = new GameObject("WaterStrips");
         water.transform.SetParent(NewChild("Water"), false);
-        water.transform.position = GridOrigin() + Vector3.up * waterLevel;
+        water.transform.position = transform.position;
         water.AddComponent<MeshFilter>().sharedMesh = mesh;
         MeshRenderer surface = water.AddComponent<MeshRenderer>();
         surface.sharedMaterial = waterMaterial;
         surface.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    // How far a water strip reaches past a ravine end, where the channel still rounds off:
+    // reach, or nothing when the ground there is a lower terrace and the water would float.
+    private float WaterEndReach(Vector3 end, Vector3 outward, float bank, float reach)
+    {
+        Vector3 point = end + outward * reach;
+        return TerraceHeight(point.x, point.z) < bank - 0.01f ? 0f : reach;
     }
 
     private void BuildChunk(Vector3 corner, float sizeX, float sizeZ, Transform parent)
@@ -862,11 +1081,14 @@ public class WorldGenerator : MonoBehaviour
         Vector3 side = new Vector3(-direction.z, 0f, direction.x);
 
         // The blocker is a little longer than the stretch, so walls meeting at a corner leave no gap.
+        // It also spans from the lower to the higher terrace on either side.
+        TerraceRange(stretch, out float low, out float high);
         GameObject blocker = new GameObject("Blocker");
         blocker.transform.SetParent(parent, false);
-        blocker.transform.SetPositionAndRotation((stretch.a + stretch.b) * 0.5f, Quaternion.LookRotation(direction));
+        blocker.transform.SetPositionAndRotation((stretch.a + stretch.b) * 0.5f + Vector3.up * ((low + high) * 0.5f),
+                                                 Quaternion.LookRotation(direction));
         blocker.AddComponent<BoxCollider>().size =
-            new Vector3(blockerThickness, blockerHeight * 2f, length + blockerThickness);
+            new Vector3(blockerThickness, blockerHeight * 2f + (high - low), length + blockerThickness);
 
         BoundaryStyle style = stretch.style;
         float reserve = WallReserveRadius;
@@ -903,27 +1125,60 @@ public class WorldGenerator : MonoBehaviour
             }
 
             Vector3 position = stretch.a + along * ((k + RandomRange(0.25f, 0.75f)) / count) + side * sideways;
-            position.y = transform.position.y + GroundHeight(position.x, position.z);
-
-            Quaternion rotation = RandomYaw();
-            if (style.alignToRun)
-            {
-                rotation = Quaternion.LookRotation(direction)
-                           * Quaternion.Euler(0f, style.alignYawOffset + rng.Next(2) * 180f, 0f);
-            }
-
-            GameObject prop = Instantiate(prefab, position, rotation, parent);
-            prop.transform.localScale *= RandomRange(style.minScale, style.maxScale);
+            SpawnStyleProp(prefab, style, position, direction, parent);
             placed++;
+        }
+
+        // A ravine also gets a prop on each bank at both of its ends, so it never ends bare.
+        if (style.heightOffset < 0f)
+        {
+            float rim = Mathf.Max(style.rimOffset, crestHalfWidth + slopeWidth);
+            for (int end = 0; end < 2; end++)
+            {
+                Vector3 point = end == 0 ? stretch.a : stretch.b;
+                for (int bank = -1; bank <= 1; bank += 2)
+                {
+                    GameObject prefab = Pick(style.prefabs);
+                    if (prefab != null)
+                    {
+                        SpawnStyleProp(prefab, style, point + side * (bank * rim), direction, parent);
+                        placed++;
+                    }
+                }
+            }
         }
 
         return placed;
     }
 
-    // Height of the ground above the generator at a point. Each stretch with a height offset
-    // keeps the full offset near its line and fades to zero across slopeWidth. The highest
-    // cliff and the deepest ravine at a point are added together.
+    // Places one boundary prop on the ground at a point, turned at random or along the run as
+    // the style says, and scaled by the style's range.
+    private void SpawnStyleProp(GameObject prefab, BoundaryStyle style, Vector3 position, Vector3 direction,
+                                Transform parent)
+    {
+        position.y = transform.position.y + GroundHeight(position.x, position.z);
+
+        Quaternion rotation = RandomYaw();
+        if (style.alignToRun)
+        {
+            rotation = Quaternion.LookRotation(direction)
+                       * Quaternion.Euler(0f, style.alignYawOffset + rng.Next(2) * 180f, 0f);
+        }
+
+        GameObject prop = Instantiate(prefab, position, rotation, parent);
+        prop.transform.localScale *= RandomRange(style.minScale, style.maxScale);
+    }
+
+    // Height of the ground above the generator at a point: the terrace height plus the
+    // shape of the walls with a height offset.
     private float GroundHeight(float x, float z)
+    {
+        return TerraceHeight(x, z) + StretchHeight(x, z);
+    }
+
+    // Each stretch with a height offset keeps the full offset near its line and fades to
+    // zero across slopeWidth. The highest cliff and the deepest ravine at a point are added.
+    private float StretchHeight(float x, float z)
     {
         Vector2 point = new Vector2(x, z);
         float reach = crestHalfWidth + slopeWidth;
@@ -1036,6 +1291,7 @@ public class WorldGenerator : MonoBehaviour
     private bool BuildLevel()
     {
         CollectStretches();
+        ComputeTerraces();
         BuildGround();
         BuildWater();
         BuildStretches();
@@ -1043,7 +1299,7 @@ public class WorldGenerator : MonoBehaviour
         {
             BuildWalls(mapSize * 0.5f);
         }
-        
+
         PlaceSpawn();
         if (!PlaceShrines())
             return false;
@@ -1059,18 +1315,242 @@ public class WorldGenerator : MonoBehaviour
         return true;
     }
 
-    // Four invisible box colliders just outside the map edges.
+    // Gives every region a height: its parent's height plus the raise of the wall that split
+    // the parent, on the child picked at random to be raised. Only styles with a positive
+    // height offset (cliffs) raise, and no region climbs above maxTerraceHeight. Cells take
+    // their room's height. Then records a ramp for every open edge between two heights.
+    // Does nothing while terraces are off, so the layout of a seed stays the same then.
+    private void ComputeTerraces()
+    {
+        cellTerrace = null;
+        cellRamps = null;
+        if (!terraces)
+        {
+            return;
+        }
+
+        float[] regionHeight = new float[plan.Regions.Count];
+        bool[] raiseFirst = new bool[plan.Regions.Count];
+        for (int i = 0; i < plan.Regions.Count; i++)
+        {
+            MapPlan.Region region = plan.Regions[i];
+            if (region.Parent < 0)
+            {
+                continue;
+            }
+
+            // The first child starts at its parent's corner and always comes first in the list.
+            MapPlan.Region parent = plan.Regions[region.Parent];
+            bool first = region.X == parent.X && region.Y == parent.Y;
+            if (first)
+            {
+                raiseFirst[parent.Index] = rng.Next(2) == 0;
+            }
+
+            float raise = first == raiseFirst[parent.Index] ? SplitRaise(parent) : 0f;
+            regionHeight[i] = Mathf.Min(maxTerraceHeight, regionHeight[parent.Index] + raise);
+        }
+
+        LimitOpeningRise(regionHeight);
+        cellTerrace = new float[plan.CellCount];
+        for (int cell = 0; cell < plan.CellCount; cell++)
+        {
+            cellTerrace[cell] = regionHeight[plan.RoomOf(cell)];
+        }
+
+        CollectRamps();
+    }
+
+    // Lowers rooms until no opening joins two rooms more than maxOpeningRise apart. Heights
+    // only go down, so the loop ends; a lowered room is checked again against its neighbours.
+    private void LimitOpeningRise(float[] roomHeight)
+    {
+        List<Vector2Int> pairs = new List<Vector2Int>();
+        for (int cell = 0; cell < plan.CellCount; cell++)
+        {
+            for (int direction = 0; direction < 2; direction++)
+            {
+                int next = plan.Neighbor(cell, direction);
+                if (next >= 0 && plan.RoomOf(next) != plan.RoomOf(cell))
+                {
+                    pairs.Add(new Vector2Int(plan.RoomOf(cell), plan.RoomOf(next)));
+                }
+            }
+        }
+
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                int a = pairs[i].x;
+                int b = pairs[i].y;
+                if (roomHeight[a] > roomHeight[b] + maxOpeningRise + 0.01f)
+                {
+                    roomHeight[a] = roomHeight[b] + maxOpeningRise;
+                    changed = true;
+                }
+                else if (roomHeight[b] > roomHeight[a] + maxOpeningRise + 0.01f)
+                {
+                    roomHeight[b] = roomHeight[a] + maxOpeningRise;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    // The raise of the wall run that split this region: the run one level deeper that lies
+    // across the region's full width or height.
+    private float SplitRaise(MapPlan.Region parent)
+    {
+        for (int r = 0; r < plan.Runs.Count; r++)
+        {
+            MapPlan.WallRun run = plan.Runs[r];
+            if (run.Level != parent.Level + 1)
+            {
+                continue;
+            }
+
+            bool splitsParent = run.Horizontal
+                ? run.Start == parent.X && run.Length == parent.Width
+                  && run.Line > parent.Y && run.Line < parent.Y + parent.Height
+                : run.Start == parent.Y && run.Length == parent.Height
+                  && run.Line > parent.X && run.Line < parent.X + parent.Width;
+            if (splitsParent)
+            {
+                BoundaryStyle style = runStyles[r];
+                return style != null && style.heightOffset > 0f ? style.heightOffset : 0f;
+            }
+        }
+
+        return 0f;
+    }
+
+    // One ramp for every open east or north edge between two cells of different heights,
+    // listed under both cells.
+    private void CollectRamps()
+    {
+        cellRamps = new List<Ramp>[plan.CellCount];
+        Vector3 origin = GridOrigin();
+        for (int cell = 0; cell < plan.CellCount; cell++)
+        {
+            for (int direction = 0; direction < 2; direction++)
+            {
+                int next = plan.Neighbor(cell, direction);
+                if (next < 0 || Mathf.Abs(cellTerrace[cell] - cellTerrace[next]) < 0.01f)
+                {
+                    continue;
+                }
+
+                int x = plan.CellX(cell);
+                int y = plan.CellY(cell);
+                float rise = Mathf.Abs(cellTerrace[next] - cellTerrace[cell]);
+
+                Ramp ramp;
+                ramp.crossesX = direction == 0;
+                ramp.line = ramp.crossesX ? origin.x + (x + 1) * cellSize : origin.z + (y + 1) * cellSize;
+                ramp.from = ramp.crossesX ? origin.z + y * cellSize : origin.x + x * cellSize;
+                ramp.to = ramp.from + cellSize;
+                ramp.before = cellTerrace[cell];
+                ramp.after = cellTerrace[next];
+                ramp.half = Mathf.Min(cellSize * 0.45f, 0.5f * Mathf.Max(rampLength, rise * rampRunPerRise));
+
+                AddRamp(cell, ramp);
+                AddRamp(next, ramp);
+            }
+        }
+    }
+
+    private void AddRamp(int cell, Ramp ramp)
+    {
+        if (cellRamps[cell] == null)
+        {
+            cellRamps[cell] = new List<Ramp>(2);
+        }
+
+        cellRamps[cell].Add(ramp);
+    }
+
+    // The terrace height at a point: inside a ramp the height along the ramp, otherwise the
+    // height of the cell under the point (points outside the plan use the nearest cell).
+    private float TerraceHeight(float x, float z)
+    {
+        if (cellTerrace == null)
+        {
+            return 0f;
+        }
+
+        Vector3 local = new Vector3(x, 0f, z) - GridOrigin();
+        int cellX = Mathf.Clamp(Mathf.FloorToInt(local.x / cellSize), 0, plan.Width - 1);
+        int cellY = Mathf.Clamp(Mathf.FloorToInt(local.z / cellSize), 0, plan.Height - 1);
+        int cell = plan.Index(cellX, cellY);
+
+        List<Ramp> touching = cellRamps[cell];
+        if (touching != null)
+        {
+            for (int i = 0; i < touching.Count; i++)
+            {
+                Ramp ramp = touching[i];
+                float across = (ramp.crossesX ? x : z) - ramp.line;
+                float along = ramp.crossesX ? z : x;
+                if (along < ramp.from || along > ramp.to || Mathf.Abs(across) > ramp.half)
+                {
+                    continue;
+                }
+
+                return Mathf.Lerp(ramp.before, ramp.after, (across + ramp.half) / (2f * ramp.half));
+            }
+        }
+
+        return cellTerrace[cell];
+    }
+
+    // The lowest and highest terrace height next to a stretch, sampled on both sides along it.
+    // Both are 0 while terraces are off.
+    private void TerraceRange(Stretch stretch, out float low, out float high)
+    {
+        low = 0f;
+        high = 0f;
+        if (cellTerrace == null)
+        {
+            return;
+        }
+
+        Vector3 along = stretch.b - stretch.a;
+        float length = along.magnitude;
+        Vector3 side = length > 0.01f ? new Vector3(-along.z, 0f, along.x) / length * (cellSize * 0.25f)
+                                      : Vector3.zero;
+        int samples = Mathf.Max(1, Mathf.CeilToInt(length / (cellSize * 0.5f)));
+        low = float.MaxValue;
+        high = float.MinValue;
+        for (int k = 0; k <= samples; k++)
+        {
+            Vector3 point = stretch.a + along * ((float)k / samples);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 sample = point + side * s;
+                float height = TerraceHeight(sample.x, sample.z);
+                low = Mathf.Min(low, height);
+                high = Mathf.Max(high, height);
+            }
+        }
+    }
+
+    // Four invisible box colliders just outside the map edges, tall enough for the highest
+    // terrace.
     private void BuildWalls(float half)
     {
         GameObject walls = new GameObject("Walls");
         walls.transform.SetParent(levelRoot, false);
 
-        float y = WallHeight * 0.5f;
+        float height = WallHeight + (terraces ? maxTerraceHeight : 0f);
+        float y = height * 0.5f;
         float length = mapSize + 2f;
-        AddWall(walls, new Vector3(0f, y, half + 0.5f), new Vector3(length, WallHeight, 1f));
-        AddWall(walls, new Vector3(0f, y, -half - 0.5f), new Vector3(length, WallHeight, 1f));
-        AddWall(walls, new Vector3(half + 0.5f, y, 0f), new Vector3(1f, WallHeight, length));
-        AddWall(walls, new Vector3(-half - 0.5f, y, 0f), new Vector3(1f, WallHeight, length));
+        AddWall(walls, new Vector3(0f, y, half + 0.5f), new Vector3(length, height, 1f));
+        AddWall(walls, new Vector3(0f, y, -half - 0.5f), new Vector3(length, height, 1f));
+        AddWall(walls, new Vector3(half + 0.5f, y, 0f), new Vector3(1f, height, length));
+        AddWall(walls, new Vector3(-half - 0.5f, y, 0f), new Vector3(1f, height, length));
     }
 
     private static void AddWall(GameObject owner, Vector3 center, Vector3 size)
@@ -1128,6 +1608,7 @@ public class WorldGenerator : MonoBehaviour
 
         Shrine secret = SpawnPlannedShrine(secretShrinePrefab, secretCell, Color.magenta);
         secret.Configure(gameManager, 0, null, false);
+        secret.name = "Shrine Secret " + CellLabel(secretCell);
 
         Color middle = Color.yellow;
         Color final = new Color(1f, 0.5f, 0f);
@@ -1141,6 +1622,9 @@ public class WorldGenerator : MonoBehaviour
                 Shrine shrine = SpawnPlannedShrine(normalShrinePrefab, normals[order[c][k]], mark);
                 // Tier counts the hops to the Secret: the final shrine is 1, the first is shrinesPerChain.
                 shrine.Configure(gameManager, shrinesPerChain - k, next, k == 0);
+                string role = k == 0 ? "first" : (k == shrinesPerChain - 1 ? "final" : "middle");
+                shrine.name = "Shrine C" + (c + 1) + "." + (k + 1) + " " + role + " tier " + (shrinesPerChain - k)
+                              + " " + CellLabel(normals[order[c][k]]);
                 AddLink(shrine.transform.position, next.transform.position);
                 next = shrine;
             }
@@ -1377,6 +1861,8 @@ public class WorldGenerator : MonoBehaviour
             usedCells.Add(cell);
             Shrine shrine = SpawnPlannedShrine(prefabs[b], cell, Color.cyan);
             shrine.Configure(gameManager, 0, null, true);
+            shrine.name = "Shrine Bonus " + (prefabs[b] == bonusSpeedShrinePrefab ? "Speed " : "Vision ")
+              + CellLabel(cell);
             KeepNearest(nearest, plan.Distances(cell));
         }
     }
@@ -1415,6 +1901,12 @@ public class WorldGenerator : MonoBehaviour
                 nearest[i] = distance[i];
             }
         }
+    }
+
+    // A plan cell as "(x, y)" for object names and logs.
+    private string CellLabel(int cell)
+    {
+        return "(" + plan.CellX(cell) + ", " + plan.CellY(cell) + ")";
     }
 
     // Spawns a shrine at a cell's centre, keeps the spot clear and marks it for the gizmos.
@@ -1929,8 +2421,8 @@ public class WorldGenerator : MonoBehaviour
     }
 
     // True when the spawn and every shrine stand on the NavMesh. The plan already connects
-    // every cell, so a path that is not complete is only logged, with its status, to find
-    // NavMesh gaps, and the layout is kept.
+    // every cell, so a path that is not complete is only logged, with its status, and the
+    // layout is kept. On big maps this is usually a long route that hit the path search limit.
     private bool ShrinesReachable()
     {
         if (!NavMesh.SamplePosition(spawn, out NavMeshHit start, NavSampleDistance, NavMesh.AllAreas))
@@ -1954,9 +2446,11 @@ public class WorldGenerator : MonoBehaviour
             NavMesh.CalculatePath(start.position, end.position, NavMesh.AllAreas, path);
             if (path.status != NavMeshPathStatus.PathComplete)
             {
-                Debug.LogWarning("WorldGenerator: the path to " + shrine.name + " at " +
-                                 shrine.transform.position + " is " + path.status + " with " +
-                                 path.corners.Length + " corners. The plan connects it, so the layout is kept.",
+                Debug.LogWarning("WorldGenerator: the path search to " + shrine.name + " at " +
+                                 shrine.transform.position + " stopped early (" + path.status + ", " +
+                                 path.corners.Length + " corners). Long routes can hit the search limit. " +
+                                 "The plan connects every cell, so the layout is kept. If this shrine " +
+                                 "cannot be walked to in play, look for a NavMesh gap near it.",
                                  shrine);
             }
         }
@@ -2027,6 +2521,7 @@ public class WorldGenerator : MonoBehaviour
         float inner = shrineSpacing + characterSpacing + 0.5f;
         for (int i = 0; i < pilgrims; i++)
         {
+            ResetClaimCounts();
             bool found;
             Vector3 position;
             if (scenicPositions.Count > 0)
@@ -2042,7 +2537,12 @@ public class WorldGenerator : MonoBehaviour
 
             if (!found)
             {
-                Debug.LogWarning("WorldGenerator found no spot for pilgrim " + (i + 1) + ".", this);
+                found = TryPointInCells(woodlandCells, characterSpacing, 0f, true, out position);
+            }
+
+            if (!found)
+            {
+                Debug.LogWarning("WorldGenerator found no spot for pilgrim " + (i + 1) + "." + ClaimCounts(), this);
                 continue;
             }
 
@@ -2070,14 +2570,16 @@ public class WorldGenerator : MonoBehaviour
             }
         }
 
-        float groupRadius = characterSpacing + groupSpread;
+        // Only the centre needs free ground; the squirrels spread out around it on the NavMesh.
+        float groupRadius = characterSpacing;
         int placed = 0;
 
+        ResetClaimCounts();
         while (placed < squirrels)
         {
             if (!TryPointInCells(cells, groupRadius, 0f, true, out Vector3 center))
             {
-                Debug.LogWarning("WorldGenerator placed only " + placed + " of " + squirrels + " squirrels.", this);
+                Debug.LogWarning("WorldGenerator placed only " + placed + " of " + squirrels + " squirrels." + ClaimCounts(), this);
                 return;
             }
 
@@ -2270,7 +2772,9 @@ public class WorldGenerator : MonoBehaviour
         }
 
         Vector3 origin = GridOrigin();
-        for (int i = 0; i < SearchTries; i++)
+        // Creatures come last, when free ground is scarce, so they get more tries.
+        int tries = onNavMesh ? SearchTries * 4 : SearchTries;
+        for (int i = 0; i < tries; i++)
         {
             int cell = cells[rng.Next(cells.Count)];
             Vector3 candidate = origin + new Vector3((plan.CellX(cell) + (float)rng.NextDouble()) * cellSize, 0f,
@@ -2290,7 +2794,9 @@ public class WorldGenerator : MonoBehaviour
     private bool TryPointNear(Vector3 center, float minDistance, float maxDistance, float radius, int room,
                               bool onNavMesh, out Vector3 position)
     {
-        for (int i = 0; i < SearchTries; i++)
+        // Creatures come last, when free ground is scarce, so they get more tries.
+        int tries = onNavMesh ? SearchTries * 4 : SearchTries;
+        for (int i = 0; i < tries; i++)
         {
             Vector3 direction = Quaternion.Euler(0f, RandomRange(0f, 360f), 0f) * Vector3.forward;
             Vector3 candidate = center + direction * RandomRange(minDistance, maxDistance);
@@ -2317,8 +2823,22 @@ public class WorldGenerator : MonoBehaviour
                           out Vector3 position)
     {
         position = candidate;
-        if (CellAt(candidate) < 0 || !IsFree(candidate, radius) || FlatDistance(candidate, spawn) < minFromSpawn)
+
+        if (CellAt(candidate) < 0)
         {
+            rejectedOutside++;
+            return false;
+        }
+
+        if (!IsFree(candidate, radius))
+        {
+            rejectedTaken++;
+            return false;
+        }
+
+        if (FlatDistance(candidate, spawn) < minFromSpawn)
+        {
+            rejectedNearSpawn++;
             return false;
         }
 
@@ -2336,6 +2856,21 @@ public class WorldGenerator : MonoBehaviour
         Reserve(candidate, radius);
         position = candidate;
         return true;
+    }
+
+    private void ResetClaimCounts()
+    {
+        rejectedOutside = 0;
+        rejectedTaken = 0;
+        rejectedNearSpawn = 0;
+        rejectedNoNavMesh = 0;
+    }
+
+    // The rejection counts as text, added to placement warnings.
+    private string ClaimCounts()
+    {
+        return " Rejected spots: outside " + rejectedOutside + ", taken " + rejectedTaken + ", near spawn "
+               + rejectedNearSpawn + ", no NavMesh " + rejectedNoNavMesh + ".";
     }
 
     // The plan cell under a world point, or -1 outside the plan.
@@ -2380,7 +2915,9 @@ public class WorldGenerator : MonoBehaviour
     private Vector3 RandomInnerPoint(float margin)
     {
         float reach = mapSize * 0.5f - borderWidth - margin;
-        return transform.position + new Vector3(RandomRange(-reach, reach), 0f, RandomRange(-reach, reach));
+        Vector3 point = transform.position + new Vector3(RandomRange(-reach, reach), 0f, RandomRange(-reach, reach));
+        point.y = transform.position.y + GroundHeight(point.x, point.z);
+        return point;
     }
 
     private float RandomRange(float min, float max)

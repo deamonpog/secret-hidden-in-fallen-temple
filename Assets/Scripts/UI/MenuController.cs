@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 /// <summary>
 /// The loading, title, how to play, credits, pause, settings, win and lose panels. Shows a
 /// panel for each game state and calls the public methods of GameManager. It never changes
-/// gameplay itself.
+/// gameplay itself. It also switches the full screen look features of the renderer to match
+/// the saved settings.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public class MenuController : MonoBehaviour
@@ -37,6 +39,7 @@ public class MenuController : MonoBehaviour
     [Header("Pause panel")]
     [SerializeField] private Button resumeButton;
     [SerializeField] private Button settingsButton;
+    [SerializeField] private Button pauseHowToPlayButton;
     [SerializeField] private Button newRunButton;
     [SerializeField] private Button quitToTitleButton;
     [SerializeField] private Button quitButton;
@@ -58,7 +61,21 @@ public class MenuController : MonoBehaviour
     [SerializeField] private Slider musicSlider;
     [SerializeField] private Slider ambienceSlider;
     [SerializeField] private Slider sfxSlider;
+    // Mouse sensitivity, 0.25 to 5 (the range is set in code), and its value as text.
+    [SerializeField] private Slider sensitivitySlider;
+    [SerializeField] private TMP_Text sensitivityValueText;
+    // The two full screen looks. Each toggle switches its renderer feature on or off.
+    [SerializeField] private Toggle flatCartoonToggle;
+    [SerializeField] private Toggle pencilSketchToggle;
     [SerializeField] private Button settingsBackButton;
+
+    [Header("Looks")]
+    [Tooltip("The renderers that hold the full screen look features, such as PC_Renderer. Add every renderer a quality level can use.")]
+    [SerializeField] private ScriptableRendererData[] lookRenderers;
+    [Tooltip("Name of the Full Screen Pass feature in the renderer for the flat cartoon look.")]
+    [SerializeField] private string flatCartoonFeature = "FlatCartoon";
+    [Tooltip("Name of the Full Screen Pass feature in the renderer for the pencil sketch look.")]
+    [SerializeField] private string pencilSketchFeature = "PencilSketch";
 
     [Header("How to play panel")]
     [SerializeField] private Button howToPlayBackButton;
@@ -81,6 +98,8 @@ public class MenuController : MonoBehaviour
     [SerializeField] private Sprite smallStarEmpty;
     [SerializeField] private TMP_Text winSeedText;
     [SerializeField] private Button playAgainButton;
+    // The text on that button: "Next level", or "Play again" after the last level.
+    [SerializeField] private TMP_Text playAgainLabel;
     [SerializeField] private Button winTitleButton;
 
     [Header("Lose panel")]
@@ -103,6 +122,12 @@ public class MenuController : MonoBehaviour
     private GameObject returnPanel;
 
     private Coroutine resultWait;
+
+    // The look features found in the renderers, and the on or off state each had in the asset
+    // before this changed it. The editor puts those states back, so play mode never edits the asset.
+    private readonly List<ScriptableRendererFeature> flatCartoonFeatures = new List<ScriptableRendererFeature>();
+    private readonly List<ScriptableRendererFeature> pencilSketchFeatures = new List<ScriptableRendererFeature>();
+    private readonly Dictionary<ScriptableRendererFeature, bool> assetStates = new Dictionary<ScriptableRendererFeature, bool>();
 
     private void Awake()
     {
@@ -134,12 +159,31 @@ public class MenuController : MonoBehaviour
             pausePanel, settingsPanel, winPanel, losePanel
         };
         HideAll();
+
+        FindLookFeatures(flatCartoonFeature, flatCartoonFeatures);
+        FindLookFeatures(pencilSketchFeature, pencilSketchFeatures);
+        ApplyLooks();
+    }
+
+    private void OnDestroy()
+    {
+#if UNITY_EDITOR
+        // Renderer assets keep runtime changes after play mode, so the saved states go back.
+        foreach (KeyValuePair<ScriptableRendererFeature, bool> pair in assetStates)
+        {
+            if (pair.Key != null)
+            {
+                pair.Key.SetActive(pair.Value);
+            }
+        }
+#endif
     }
 
     private void OnEnable()
     {
         gameManager.StateChanged += OnStateChanged;
         GameSettings.RotateModeChanged += RefreshRotateTabs;
+        GameSettings.LooksChanged += ApplyLooks;
 
         Bind(titlePlayButton, OnPlay);
         Bind(titleHowToPlayButton, OnHowToPlay);
@@ -149,6 +193,7 @@ public class MenuController : MonoBehaviour
 
         Bind(resumeButton, OnResume);
         Bind(settingsButton, OnSettings);
+        Bind(pauseHowToPlayButton, OnHowToPlay);
         Bind(newRunButton, OnNewRun);
         Bind(quitToTitleButton, OnQuitToTitle);
         Bind(quitButton, OnQuit);
@@ -158,7 +203,7 @@ public class MenuController : MonoBehaviour
         Bind(settingsBackButton, OnBack);
         Bind(howToPlayBackButton, OnBack);
         Bind(creditsBackButton, OnBack);
-        Bind(playAgainButton, OnNewRun);
+        Bind(playAgainButton, OnPlayAgain);
         Bind(tryAgainButton, OnNewRun);
         Bind(winTitleButton, OnQuitToTitle);
         Bind(loseTitleButton, OnQuitToTitle);
@@ -167,12 +212,16 @@ public class MenuController : MonoBehaviour
         BindSlider(musicSlider, OnMusicVolume);
         BindSlider(ambienceSlider, OnAmbienceVolume);
         BindSlider(sfxSlider, OnSfxVolume);
+        BindSlider(sensitivitySlider, OnSensitivity);
+        BindToggle(flatCartoonToggle, OnFlatCartoon);
+        BindToggle(pencilSketchToggle, OnPencilSketch);
     }
 
     private void OnDisable()
     {
         gameManager.StateChanged -= OnStateChanged;
         GameSettings.RotateModeChanged -= RefreshRotateTabs;
+        GameSettings.LooksChanged -= ApplyLooks;
 
         Unbind(titlePlayButton, OnPlay);
         Unbind(titleHowToPlayButton, OnHowToPlay);
@@ -182,6 +231,7 @@ public class MenuController : MonoBehaviour
 
         Unbind(resumeButton, OnResume);
         Unbind(settingsButton, OnSettings);
+        Unbind(pauseHowToPlayButton, OnHowToPlay);
         Unbind(newRunButton, OnNewRun);
         Unbind(quitToTitleButton, OnQuitToTitle);
         Unbind(quitButton, OnQuit);
@@ -191,7 +241,7 @@ public class MenuController : MonoBehaviour
         Unbind(settingsBackButton, OnBack);
         Unbind(howToPlayBackButton, OnBack);
         Unbind(creditsBackButton, OnBack);
-        Unbind(playAgainButton, OnNewRun);
+        Unbind(playAgainButton, OnPlayAgain);
         Unbind(tryAgainButton, OnNewRun);
         Unbind(winTitleButton, OnQuitToTitle);
         Unbind(loseTitleButton, OnQuitToTitle);
@@ -200,6 +250,9 @@ public class MenuController : MonoBehaviour
         UnbindSlider(musicSlider, OnMusicVolume);
         UnbindSlider(ambienceSlider, OnAmbienceVolume);
         UnbindSlider(sfxSlider, OnSfxVolume);
+        UnbindSlider(sensitivitySlider, OnSensitivity);
+        UnbindToggle(flatCartoonToggle, OnFlatCartoon);
+        UnbindToggle(pencilSketchToggle, OnPencilSketch);
 
         CancelResultWait();
     }
@@ -274,7 +327,12 @@ public class MenuController : MonoBehaviour
         }
         if (winSeedText != null)
         {
-            winSeedText.text = $"Seed {gameManager.Seed}";
+            winSeedText.text = $"Level {gameManager.Level}   Seed {gameManager.Seed}";
+        }
+
+        if (playAgainLabel != null)
+        {
+            playAgainLabel.text = gameManager.HasNextLevel ? "Next level" : "Play again";
         }
         Show(winPanel);
     }
@@ -293,7 +351,7 @@ public class MenuController : MonoBehaviour
 
         if (loseSeedText != null)
         {
-            loseSeedText.text = $"Seed {gameManager.Seed}";
+            loseSeedText.text = $"Level {gameManager.Level}   Seed {gameManager.Seed}";
         }
         Show(losePanel);
     }
@@ -402,6 +460,12 @@ public class MenuController : MonoBehaviour
         gameManager.NewRun();
     }
 
+    // The Win button: the next level, or level 1 again after the last one.
+    private void OnPlayAgain()
+    {
+        gameManager.NextLevel();
+    }
+
     private void OnQuitToTitle()
     {
         gameManager.QuitToTitle();
@@ -437,6 +501,87 @@ public class MenuController : MonoBehaviour
         GameSettings.SfxVolume = value;
     }
 
+    private void OnSensitivity(float value)
+    {
+        GameSettings.MouseSensitivity = value;
+        RefreshSensitivityText();
+    }
+
+    private void RefreshSensitivityText()
+    {
+        if (sensitivityValueText != null)
+        {
+            sensitivityValueText.text = GameSettings.MouseSensitivity.ToString("0.0") + "x";
+        }
+    }
+
+    private void OnFlatCartoon(bool on)
+    {
+        GameSettings.FlatCartoon = on;
+    }
+
+    private void OnPencilSketch(bool on)
+    {
+        GameSettings.PencilSketch = on;
+    }
+
+    /// <summary>
+    /// Collects every feature with the given name from the look renderers and remembers the
+    /// state it has in the asset. Warns when no renderer has it, so a renamed feature is noticed.
+    /// </summary>
+    private void FindLookFeatures(string featureName, List<ScriptableRendererFeature> found)
+    {
+        found.Clear();
+        if (lookRenderers == null || string.IsNullOrEmpty(featureName))
+        {
+            return;
+        }
+
+        for (int i = 0; i < lookRenderers.Length; i++)
+        {
+            if (lookRenderers[i] == null)
+            {
+                continue;
+            }
+
+            List<ScriptableRendererFeature> features = lookRenderers[i].rendererFeatures;
+            for (int j = 0; j < features.Count; j++)
+            {
+                if (features[j] != null && features[j].name == featureName)
+                {
+                    found.Add(features[j]);
+                    if (!assetStates.ContainsKey(features[j]))
+                    {
+                        assetStates.Add(features[j], features[j].isActive);
+                    }
+                }
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            Debug.LogWarning($"MenuController found no renderer feature named {featureName}, so its toggle does nothing.", this);
+        }
+    }
+
+    /// <summary>Switches the look features on or off to match the saved settings.</summary>
+    private void ApplyLooks()
+    {
+        SetFeatures(flatCartoonFeatures, GameSettings.FlatCartoon);
+        SetFeatures(pencilSketchFeatures, GameSettings.PencilSketch);
+    }
+
+    private static void SetFeatures(List<ScriptableRendererFeature> features, bool on)
+    {
+        for (int i = 0; i < features.Count; i++)
+        {
+            if (features[i] != null)
+            {
+                features[i].SetActive(on);
+            }
+        }
+    }
+
     private void OnQuit()
     {
 #if UNITY_EDITOR
@@ -467,13 +612,26 @@ public class MenuController : MonoBehaviour
         }
     }
 
-    /// <summary>Moves the four sliders to the saved volumes without raising their change events.</summary>
+    /// <summary>Moves the volume and sensitivity sliders and the look toggles to the saved values without raising their change events.</summary>
     private void RefreshVolumeSliders()
     {
         SetSlider(masterSlider, GameSettings.MasterVolume);
         SetSlider(musicSlider, GameSettings.MusicVolume);
         SetSlider(ambienceSlider, GameSettings.AmbienceVolume);
         SetSlider(sfxSlider, GameSettings.SfxVolume);
+
+        if (sensitivitySlider != null)
+        {
+            sensitivitySlider.minValue = GameSettings.MinMouseSensitivity;
+            sensitivitySlider.maxValue = GameSettings.MaxMouseSensitivity;
+            sensitivitySlider.wholeNumbers = false;
+        }
+
+        SetSlider(sensitivitySlider, GameSettings.MouseSensitivity);
+        RefreshSensitivityText();
+
+        SetToggle(flatCartoonToggle, GameSettings.FlatCartoon);
+        SetToggle(pencilSketchToggle, GameSettings.PencilSketch);
     }
 
     private static void SetSlider(Slider slider, float value)
@@ -481,6 +639,14 @@ public class MenuController : MonoBehaviour
         if (slider != null)
         {
             slider.SetValueWithoutNotify(value);
+        }
+    }
+
+    private static void SetToggle(Toggle toggle, bool on)
+    {
+        if (toggle != null)
+        {
+            toggle.SetIsOnWithoutNotify(on);
         }
     }
 
@@ -513,6 +679,22 @@ public class MenuController : MonoBehaviour
         if (slider != null)
         {
             slider.onValueChanged.RemoveListener(action);
+        }
+    }
+
+    private static void BindToggle(Toggle toggle, UnityAction<bool> action)
+    {
+        if (toggle != null)
+        {
+            toggle.onValueChanged.AddListener(action);
+        }
+    }
+
+    private static void UnbindToggle(Toggle toggle, UnityAction<bool> action)
+    {
+        if (toggle != null)
+        {
+            toggle.onValueChanged.RemoveListener(action);
         }
     }
 }
