@@ -80,7 +80,7 @@ public class CameraRig : MonoBehaviour
             return;
 
         // Pointer delta is already per frame, so it is not scaled by delta time.
-        yaw += input.Look.x * degreesPerUnit;
+        yaw += input.Look.x * degreesPerUnit * GameSettings.MouseSensitivity;
         transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
     }
 

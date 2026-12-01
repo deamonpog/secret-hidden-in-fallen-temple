@@ -88,6 +88,29 @@ public class Abilities : MonoBehaviour
     // False during the sharpen cooldown. The stone checks this before it offers sharpening.
     public bool CanSharpen => sharpenCooldownLeft <= 0f;
 
+    // Range and arc of the attack, read by the swing effect.
+    public float AttackRange => attackRange;
+    public float AttackArc => attackArc;
+
+    // Seconds the effect of an ability lasts once it starts, 0 for the instant ones
+    // (Attack, Heal).
+    public float EffectDuration(AbilityType ability)
+    {
+        switch (ability)
+        {
+            case AbilityType.Invisible:
+                return invisibleDuration;
+            case AbilityType.Dash:
+                return dashDuration;
+            case AbilityType.Sense:
+                return senseDuration;
+            case AbilityType.ImproveVision:
+                return visionDuration;
+            default:
+                return 0f;
+        }
+    }
+
     // Raised after an attack hit something, with the attack origin and the total damage dealt.
     public event Action<Vector3, float> AttackPerformed;
 

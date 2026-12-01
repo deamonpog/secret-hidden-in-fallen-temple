@@ -30,11 +30,21 @@ public class GameManager : MonoBehaviour
     // Static for the same reason as pendingSeed. A fresh start of the game leaves it false.
     private static bool skipTitle;
 
+
+    // The level of the next run, from 1. Static for the same reason as pendingSeed. Zero
+    // means the first level.
+    private static int pendingLevel;
+
     private PlayerInputReader input;
 
     public GameState State { get; private set; } = GameState.Boot;
     public int Seed { get; private set; }
     public int Stars { get; private set; }
+
+    // The level being played, from 1, and how many the generator has.
+    public int Level { get; private set; } = 1;
+    public int LevelCount => generator != null ? generator.LevelCount : 1;
+    public bool HasNextLevel => Level < LevelCount;
 
     private readonly List<Shrine> shrines = new List<Shrine>();
 
@@ -98,6 +108,10 @@ public class GameManager : MonoBehaviour
         pendingSeed = 0;
         Stars = 0;
 
+        // A reload without a new choice (New run, Try again) keeps this level.
+        Level = Mathf.Clamp(pendingLevel, 1, LevelCount);
+        pendingLevel = Level;
+
         bool showTitle = hasTitleScreen && !skipTitle;
         skipTitle = false;
 
@@ -108,6 +122,7 @@ public class GameManager : MonoBehaviour
 
         if (generator != null)
         {
+            generator.ApplyLevel(Level);
             generator.Generate(Seed);
         }
 
@@ -172,9 +187,20 @@ public class GameManager : MonoBehaviour
         Reload(false);
     }
 
-    /// <summary>Builds a new level with a new seed and opens the title screen.</summary>
+    /// <summary>
+    /// Starts the next level with a new seed, straight into play. After the last level it
+    /// starts over at level 1.
+    /// </summary>
+    public void NextLevel()
+    {
+        pendingLevel = HasNextLevel ? Level + 1 : 1;
+        Reload(false);
+    }
+
+    /// <summary>Builds level 1 with a new seed and opens the title screen.</summary>
     public void QuitToTitle()
     {
+        pendingLevel = 1;
         Reload(true);
     }
 

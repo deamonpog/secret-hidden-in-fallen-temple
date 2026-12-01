@@ -49,6 +49,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Bush
   prompt: Hide in the bush
+  lionSafeDistance: 6
+  lionWatchingMessage: The lion's eyes are on you. The leaves won't hide you now.
 --- !u!135 &2672729787960201259
 SphereCollider:
   m_ObjectHideFlags: 0

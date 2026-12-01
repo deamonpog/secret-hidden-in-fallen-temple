@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 1802090161307926840}
   - component: {fileID: 7318353289754078797}
   - component: {fileID: 6057998079181057362}
+  - component: {fileID: 2625086382211021954}
   m_Layer: 0
   m_Name: Squirrel
   m_TagString: Untagged
@@ -163,6 +164,25 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VisionTarget
   markerHeight: 0.6
   markerColor: {r: 1, g: 0.9263606, b: 0, a: 1}
+--- !u!114 &2625086382211021954
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7370879853917374797}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35f36b21d95a3af44b9aa56fff478134, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DamageEffects
+  particleMaterial: {fileID: 2100000, guid: b1d968d7a9b8d5147abfdd14f3f1cdca, type: 2}
+  flashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
+  flashSeconds: 0.12
+  sparkColor: {r: 1, g: 0.9, b: 0.7, a: 1}
+  dustColor: {r: 0.75, g: 0.72, b: 0.68, a: 0.8}
+  hitHeight: 0.2
+  effectScale: 0.4
 --- !u!1001 &2352893919302763445
 PrefabInstance:
   m_ObjectHideFlags: 0

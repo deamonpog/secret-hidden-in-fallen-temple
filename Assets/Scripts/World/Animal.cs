@@ -637,11 +637,31 @@ public abstract class Animal : MonoBehaviour, IInteractable
         ClearTargets();
         StopMoving();
         agent.enabled = false;
+        MakeCollidersTriggers();
 
         if (HasParameter(DeadHash))
             animator.SetBool(DeadHash, true);
 
         OnDied();
+    }
+
+
+    // Turns every solid collider into a trigger, so the body no longer blocks anyone but can
+    // still be interacted with, because the interaction sensor also finds triggers. A
+    // non-convex MeshCollider cannot be a trigger, so it is left as it is.
+    private void MakeCollidersTriggers()
+    {
+        Collider[] colliders = GetComponentsInChildren<Collider>();
+        for (int i = 0; i < colliders.Length; i++)
+        {
+            MeshCollider mesh = colliders[i] as MeshCollider;
+            if (mesh != null && !mesh.convex)
+            {
+                continue;
+            }
+
+            colliders[i].isTrigger = true;
+        }
     }
 
     private bool HasParameter(int hash)

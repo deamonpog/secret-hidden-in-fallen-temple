@@ -149,6 +149,9 @@ MonoBehaviour:
   activeEmission: {r: 1, g: 0.8, b: 0.2, a: 1}
   satisfiedEmission: {r: 0.3, g: 1, b: 0.4, a: 1}
   emissionIntensity: 2
+  particleMaterial: {fileID: 2100000, guid: b1d968d7a9b8d5147abfdd14f3f1cdca, type: 2}
+  fadeMaterial: {fileID: 0}
+  fadeSeconds: 1
 --- !u!136 &3701926939954544547
 CapsuleCollider:
   m_ObjectHideFlags: 0

@@ -129,11 +129,13 @@ public class AudioDirector : MonoBehaviour
 
         gameManager.StateChanged += OnStateChanged;
         GameSettings.VolumeChanged += ApplyVolumes;
+        Shrine.Revealed += OnSecretRevealed;
     }
 
     private void OnDisable()
     {
         GameSettings.VolumeChanged -= ApplyVolumes;
+        Shrine.Revealed -= OnSecretRevealed;
 
         if (gameManager != null)
         {
@@ -171,6 +173,11 @@ public class AudioDirector : MonoBehaviour
             player.Personality.ActionCounted -= OnActionCounted;
             player.Personality.Shifted -= OnShifted;
         }
+    }
+
+    private void OnSecretRevealed(Shrine shrine)
+    {
+        Play(SfxCue.SecretRevealed);
     }
 
     // The mixer ignores some changes made during Awake, so the saved volumes are applied here.

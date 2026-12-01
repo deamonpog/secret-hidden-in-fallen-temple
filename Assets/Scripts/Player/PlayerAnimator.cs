@@ -37,6 +37,9 @@ public class PlayerAnimator : MonoBehaviour
     private static readonly int HitHash = Animator.StringToHash("Hit");
     private static readonly int InteractHash = Animator.StringToHash("Interact");
     private static readonly int UseHash = Animator.StringToHash("Use");
+    private static readonly int HiddenHash = Animator.StringToHash("Hidden");
+    private static readonly int HopHash = Animator.StringToHash("Hop");
+    private static readonly int SharpenHash = Animator.StringToHash("Sharpen");
 
     private Player player;
     private Abilities abilities;
@@ -128,7 +131,10 @@ public class PlayerAnimator : MonoBehaviour
         }
 
         if (active != null)
+        {
             active.SetFloat(SpeedHash, player.Movement.HorizontalSpeed, speedDamping, Time.deltaTime);
+            active.SetBool(HiddenHash, player.Crawling);
+        }
     }
 
     // Shows the model of the personality and hides the others.
@@ -181,7 +187,23 @@ public class PlayerAnimator : MonoBehaviour
         Fire(ability == AbilityType.Attack ? AttackHash : CastHash);
     }
 
-    private void OnInteracted(IInteractable interactable) => Fire(InteractHash);
+    // A bush the player now crawls in plays the hop, a stone used by the Reaver is always
+    // sharpening and plays the saw, everything else plays the interact clip.
+    private void OnInteracted(IInteractable interactable)
+    {
+        if (interactable is Bush && player.Crawling)
+        {
+            Fire(HopHash);
+        }
+        else if (interactable is Stone && player.Personality.Current == PersonalityType.A)
+        {
+            Fire(SharpenHash);
+        }
+        else
+        {
+            Fire(InteractHash);
+        }
+    }
 
     private void OnConsumed(ItemType item) => Fire(UseHash);
 }

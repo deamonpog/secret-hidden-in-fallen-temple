@@ -6,12 +6,14 @@ using UnityEngine.AI;
 /// A pilgrim or a monk. It takes one offered item from the player once and gives one
 /// reward item once. When it has a NavMeshAgent it also lives in the world: it walks to
 /// interest points (shrines, and scenic spots for pilgrims), rests there with its rest
-/// animations, waves at a player who comes near (pilgrims), and runs from lions it can see
+/// animations, turns to and waves at a player who comes near (pilgrims only, so a monk keeps
+/// praying toward its point), and runs from lions it can see
 /// and from attack swings nearby (pilgrims), then walks on to its next point. A monk blesses
 /// a restless lion it sees instead of running, which calms the lion and sends it away.
+/// While the player is near but cannot trade, it gives a hint line for the prompt box.
 /// </summary>
 [DefaultExecutionOrder(10)]
-public class Npc : MonoBehaviour, IInteractable
+public class Npc : MonoBehaviour, IInteractable, IRefusal
 {
     private enum Mode
     {
@@ -53,6 +55,11 @@ public class Npc : MonoBehaviour, IInteractable
     [SerializeField] private ItemType offerItem = ItemType.Fruit;
     [SerializeField] private ItemType rewardItem = ItemType.CluePoint;
     [SerializeField] private string prompt = "Give fruit";
+
+    // Hint lines for the prompt box while the player is near but cannot trade.
+    // An empty line shows no hint.
+    [SerializeField] private string givenHint = "You already have my clue";
+    [SerializeField] private string noOfferHint = "Bring me a fruit for a clue";
 
     // The player. The world generator sets this at spawn.
     [SerializeField] private Player player;
@@ -253,6 +260,25 @@ public class Npc : MonoBehaviour, IInteractable
         return !Given && player.Count(offerItem) > 0;
     }
 
+    /// <summary>
+    /// Why this player cannot trade now: the given hint after the trade, the no-offer hint
+    /// while the player carries none of the offer item, otherwise an empty string.
+    /// </summary>
+    public string RefusalText(Player player)
+    {
+        if (Given)
+        {
+            return givenHint;
+        }
+
+        if (player.Count(offerItem) <= 0)
+        {
+            return noOfferHint;
+        }
+
+        return string.Empty;
+    }
+
     public void Interact(Player player)
     {
         if (!player.TryRemove(offerItem))
@@ -263,8 +289,9 @@ public class Npc : MonoBehaviour, IInteractable
         player.RegisterCountedAction();
     }
 
-    // Faces the player while the player is near, otherwise the point it rests at. Pilgrims
-    // wave at a nearby player now and then. When the rest time ends it starts standing up.
+    // An Npc that waves (a pilgrim) faces a nearby player and waves now and then. Every other
+    // Npc, such as a praying monk, keeps facing the point it rests at. When the rest time ends
+    // it starts standing up.
     private void UpdateResting(float dt)
     {
         modeLeft -= dt;
@@ -276,10 +303,14 @@ public class Npc : MonoBehaviour, IInteractable
             waveCooldownLeft = waveCooldown;
         }
 
-        if (playerNear)
+        if (playerNear && wavesAtPlayer)
+        {
             Face(player.transform.position, dt);
+        }
         else if (target != null)
+        {
             Face(target.transform.position, dt);
+        }
 
         if (modeLeft <= 0f)
         {
