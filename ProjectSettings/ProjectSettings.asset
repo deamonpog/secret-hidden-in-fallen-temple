@@ -42,7 +42,7 @@ PlayerSettings:
   m_SplashScreenLogos:
   - logo: {fileID: 10404, guid: 0000000000000000f000000000000000, type: 0}
     duration: 2
-  - logo: {fileID: 101209642910601267, guid: 12611fe781c5fb148a008574e046769f, type: 3}
+  - logo: {fileID: 21300000, guid: c02581f5baa3c514ba5c14303a6cc4fd, type: 3}
     duration: 2
   m_VirtualRealitySplashScreen: {fileID: 0}
   m_HolographicTrackingLossScreen: {fileID: 0}
@@ -309,7 +309,7 @@ PlayerSettings:
   - m_BuildTarget: 
     m_Icons:
     - serializedVersion: 2
-      m_Icon: {fileID: 2800000, guid: 12611fe781c5fb148a008574e046769f, type: 3}
+      m_Icon: {fileID: 2800000, guid: c02581f5baa3c514ba5c14303a6cc4fd, type: 3}
       m_Width: 128
       m_Height: 128
       m_Kind: 0

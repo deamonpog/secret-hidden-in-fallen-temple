@@ -29,5 +29,8 @@ public enum SfxCue
     Win,
     Lose,
     BonusClueGained,
-    SecretRevealed
+    SecretRevealed,
+    ShrineSatisfied,
+    BonusSpeed,
+    BonusVision
 }

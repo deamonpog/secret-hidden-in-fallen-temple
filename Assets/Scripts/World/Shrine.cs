@@ -10,9 +10,11 @@ using UnityEngine.Rendering;
 /// when active, green when satisfied) and by particles in the same colors: motes while active
 /// (a rising beam on the Secret, a swirl on bonus shrines), a calm aura on a satisfied normal
 /// shrine, and a burst on every change. The Secret stays hidden, model and collider, until a
-/// final tier shrine activates it; then it bursts, fades in and raises Revealed.
+/// final tier shrine activates it; then it bursts, fades in and raises Revealed. A normal or
+/// bonus shrine the player satisfies raises Used, so the HUD and sound can react. Near a
+/// normal shrine the player cannot use yet, it gives a hint line for the prompt box.
 /// </summary>
-public class Shrine : MonoBehaviour, IInteractable
+public class Shrine : MonoBehaviour, IInteractable, IRefusal
 {
     [SerializeField] private GameManager gameManager;
     [SerializeField] private ShrineKind kind = ShrineKind.Normal;
@@ -26,6 +28,13 @@ public class Shrine : MonoBehaviour, IInteractable
 
     // True for the first shrine of each chain and for bonus shrines.
     [SerializeField] private bool startsActive;
+
+    [Header("Hints")]
+    // Shown near an active normal shrine while the player has too few flowers. {0} is the
+    // number required, {1} the number carried.
+    [SerializeField] private string needFlowersHint = "Offer {0} flowers (you have {1})";
+    // Shown near a normal shrine that is not active yet.
+    [SerializeField] private string asleepHint = "This shrine is still asleep";
 
     [Header("Bonus")]
     // The permanent multiplier a bonus shrine puts on the player's speed or vision.
@@ -74,6 +83,10 @@ public class Shrine : MonoBehaviour, IInteractable
     // Raised when the Secret appears, so sound can play without the shrine knowing about it.
     public static event Action<Shrine> Revealed;
 
+    // Raised when the player satisfies a normal shrine or uses a bonus shrine. A normal shrine
+    // raises it before it activates the next one, so a woken Secret follows it.
+    public static event Action<Shrine> Used;
+
     public ShrineKind Kind => kind;
     public int Tier => tier;
     public int FlowersRequired => flowersRequired;
@@ -82,6 +95,9 @@ public class Shrine : MonoBehaviour, IInteractable
 
     // True for the speed and vision bonus shrines.
     public bool IsBonus => kind == ShrineKind.BonusSpeed || kind == ShrineKind.BonusVision;
+
+    // True for a final tier shrine, whose next shrine is the Secret.
+    public bool WakesSecret => next != null && next.kind == ShrineKind.Secret;
 
     // The bonus clue that tracks this shrine: BonusClue1 for speed, BonusClue2 for vision.
     public ItemType BonusClue => kind == ShrineKind.BonusVision ? ItemType.BonusClue2 : ItemType.BonusClue1;
@@ -227,6 +243,27 @@ public class Shrine : MonoBehaviour, IInteractable
         return true;
     }
 
+    /// <summary>
+    /// Why the player cannot use this shrine now: the asleep hint while a normal shrine is not
+    /// active, the flower hint while the player has too few flowers, otherwise an empty string.
+    /// The Secret and bonus shrines never ask for flowers, so they give no hint.
+    /// </summary>
+    public string RefusalText(Player player)
+    {
+        if (kind != ShrineKind.Normal || Satisfied)
+        {
+            return string.Empty;
+        }
+
+        if (!Active)
+        {
+            return asleepHint;
+        }
+
+        int carried = player.Count(ItemType.Flower);
+        return carried < flowersRequired ? string.Format(needFlowersHint, flowersRequired, carried) : string.Empty;
+    }
+
     public void Interact(Player player)
     {
         if (kind == ShrineKind.Secret)
@@ -247,6 +284,7 @@ public class Shrine : MonoBehaviour, IInteractable
             Stat stat = kind == ShrineKind.BonusSpeed ? player.Speed : player.Vision;
             stat.SetModifier(this, bonusMultiplier);
             gameManager.AddStar();
+            Used?.Invoke(this);
             player.RegisterCountedAction();
             return;
         }
@@ -258,6 +296,7 @@ public class Shrine : MonoBehaviour, IInteractable
 
         Satisfied = true;
         UpdateLook();
+        Used?.Invoke(this);
 
         if (next != null)
         {

@@ -30,7 +30,12 @@ public class MenuController : MonoBehaviour
     [SerializeField] private GameObject losePanel;
 
     [Header("Title panel")]
+    // Starts a beginner run (GameManager.Play). Labelled Beginner in the scene.
     [SerializeField] private Button titlePlayButton;
+    // Starts the tutorial run (GameManager.PlayTutorial). Optional.
+    [SerializeField] private Button titleTutorialButton;
+    // Starts an expert run at level 3 (GameManager.PlayExpert). Optional.
+    [SerializeField] private Button titleExpertButton;
     [SerializeField] private Button titleHowToPlayButton;
     [SerializeField] private Button titleSettingsButton;
     [SerializeField] private Button titleCreditsButton;
@@ -186,6 +191,8 @@ public class MenuController : MonoBehaviour
         GameSettings.LooksChanged += ApplyLooks;
 
         Bind(titlePlayButton, OnPlay);
+        Bind(titleTutorialButton, OnPlayTutorial);
+        Bind(titleExpertButton, OnPlayExpert);
         Bind(titleHowToPlayButton, OnHowToPlay);
         Bind(titleSettingsButton, OnSettings);
         Bind(titleCreditsButton, OnCredits);
@@ -224,6 +231,8 @@ public class MenuController : MonoBehaviour
         GameSettings.LooksChanged -= ApplyLooks;
 
         Unbind(titlePlayButton, OnPlay);
+        Unbind(titleTutorialButton, OnPlayTutorial);
+        Unbind(titleExpertButton, OnPlayExpert);
         Unbind(titleHowToPlayButton, OnHowToPlay);
         Unbind(titleSettingsButton, OnSettings);
         Unbind(titleCreditsButton, OnCredits);
@@ -423,6 +432,18 @@ public class MenuController : MonoBehaviour
         gameManager.Play();
     }
 
+    // The Title's Tutorial button: level 1 with the tutorial on.
+    private void OnPlayTutorial()
+    {
+        gameManager.PlayTutorial();
+    }
+
+    // The Title's Expert button: a new run that starts at the expert level.
+    private void OnPlayExpert()
+    {
+        gameManager.PlayExpert();
+    }
+
     private void OnHowToPlay()
     {
         OpenSubPanel(howToPlayPanel);
@@ -460,7 +481,7 @@ public class MenuController : MonoBehaviour
         gameManager.NewRun();
     }
 
-    // The Win button: the next level, or level 1 again after the last one.
+    // The Win button: the next level, or the first level of the run again after its last one.
     private void OnPlayAgain()
     {
         gameManager.NextLevel();

@@ -13,6 +13,8 @@ GameObject:
   - component: {fileID: -8972281696651125907}
   - component: {fileID: 5035107983348855005}
   - component: {fileID: 676399859152822473}
+  - component: {fileID: 5334724052566512419}
+  - component: {fileID: -8526428128804595794}
   m_Layer: 6
   m_Name: Monk
   m_TagString: Untagged
@@ -74,6 +76,8 @@ MonoBehaviour:
   offerItem: 0
   rewardItem: 3
   prompt: Give fruit
+  givenHint: You already have my clue
+  noOfferHint: Bring me a fruit for a clue
   player: {fileID: 0}
   animator: {fileID: 295745031299751701}
   visitsAllPoints: 0
@@ -93,10 +97,13 @@ MonoBehaviour:
   fleeDistance: 8
   waitSeconds: 3
   runSpeed: 4
+  minAvoidancePriority: 30
+  maxAvoidancePriority: 70
   blessesLions: 1
   blessRange: 8
   blessSeconds: 2.5
   blessCooldown: 15
+  giftSeconds: 6
 --- !u!114 &5035107983348855005
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -120,7 +127,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 2875375467108090626}
   m_Enabled: 1
   m_AgentTypeID: 0
-  m_Radius: 0.5
+  m_Radius: 0.65
   m_Speed: 3.5
   m_Acceleration: 8
   avoidancePriority: 50
@@ -133,6 +140,126 @@ NavMeshAgent:
   m_BaseOffset: 0
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
+--- !u!82 &5334724052566512419
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2875375467108090626}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: -4171334075497012692, guid: 0740bf24e10f4bb4ea544d0d9f866d96, type: 2}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 3
+  MaxDistance: 25
+  Pan2D: 0
+  rolloffMode: 1
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!114 &-8526428128804595794
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2875375467108090626}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 45dcdb4f447c0ac43988bf3b576421dc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BlessEffects
+  particleMaterial: {fileID: 2100000, guid: b1d968d7a9b8d5147abfdd14f3f1cdca, type: 2}
+  glowColor: {r: 1, g: 0.85, b: 0.45, a: 1}
+  effectHeight: 1
+  effectScale: 1
+  audioSource: {fileID: 5334724052566512419}
+  magicClips:
+  - {fileID: 8300000, guid: 36ae7bca36c1d5c48868b273dcce5ea8, type: 3}
+  - {fileID: 8300000, guid: bed42ca7636038a41b99caaedd34e8a8, type: 3}
+  windClip: {fileID: 8300000, guid: e8c85aa05091294428d2aa5989867e3b, type: 3}
+  magicVolume: 1
+  windVolume: 0.8
 --- !u!1001 &6156463709099516548
 PrefabInstance:
   m_ObjectHideFlags: 0

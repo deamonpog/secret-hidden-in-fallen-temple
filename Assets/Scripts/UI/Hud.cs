@@ -8,6 +8,8 @@ using UnityEngine.UI;
 /// A shift swaps the whole sprite set, because the art is colored per personality.
 /// The health fill is the one part drawn in code, tinted with the profile color.
 /// Keyboard and mouse only for now, so the key label is static text.
+/// A centred banner names each shrine the player satisfies, each bonus shrine and the Secret
+/// when it appears.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public class Hud : MonoBehaviour
@@ -131,6 +133,31 @@ public class Hud : MonoBehaviour
     // so a fast double click on a short cooldown stays quiet.
     [SerializeField] private float notReadyMinSeconds = 1f;
 
+    [Header("Banner")]
+    // A centred message with a large title and a smaller line. It fades in, holds and fades
+    // out on unscaled time. Its CanvasGroup should not block raycasts.
+    [SerializeField] private CanvasGroup bannerGroup;
+    [SerializeField] private TMP_Text bannerTitle;
+    [SerializeField] private TMP_Text bannerLine;
+    [SerializeField] private float bannerFadeIn = 0.4f;
+    [SerializeField] private float bannerHold = 3f;
+    [SerializeField] private float bannerFadeOut = 0.8f;
+    // Scale of the banner for a normal shrine, which is smaller than for a bonus shrine or the
+    // Secret.
+    [SerializeField] private float minorBannerScale = 0.7f;
+    [SerializeField] private string shrineTitle = "Shrine awakened";
+    [SerializeField] private string shrineLine = "The next shrine is glowing.";
+    [SerializeField] private string speedTitle = "Shrine of Swiftness";
+    [SerializeField] private string speedLine = "You move faster for the rest of this level.";
+    [SerializeField] private string visionTitle = "Shrine of Clear Sight";
+    [SerializeField] private string visionLine = "You see farther for the rest of this level.";
+    [SerializeField] private string secretTitle = "The Secret awakens";
+    [SerializeField] private string secretLine = "Find it before the forest changes you again.";
+    // Shown at the start of a level blessed by Secrets found earlier in the run. With more than
+    // one blessing the count is added, such as "x2".
+    [SerializeField] private string blessingTitle = "Blessing of the Secret";
+    [SerializeField] private string blessingLine = "You move faster and see farther";
+
     private PersonalityController personality;
     private Abilities abilities;
     private Skin[] skinByType;
@@ -141,6 +168,8 @@ public class Hud : MonoBehaviour
     private float statusLeft;
     // True once the level number was shown at the start of play.
     private bool levelShown;
+    // Seconds since the banner was shown, or below zero while it is hidden.
+    private float bannerTime = -1f;
 
     private void Awake()
     {
@@ -212,6 +241,8 @@ public class Hud : MonoBehaviour
         player.StatusRequested += ShowStatus;
         gameManager.StarsChanged += OnStarsChanged;
         gameManager.StateChanged += OnGameStateChanged;
+        Shrine.Used += OnShrineUsed;
+        Shrine.Revealed += OnSecretRevealed;
 
         if (tracker != null)
             tracker.Failed += OnTrackFailed;
@@ -222,6 +253,9 @@ public class Hud : MonoBehaviour
 
     private void OnDisable()
     {
+        Shrine.Used -= OnShrineUsed;
+        Shrine.Revealed -= OnSecretRevealed;
+
         if (personality != null)
         {
             personality.Shifted -= OnShifted;
@@ -259,6 +293,11 @@ public class Hud : MonoBehaviour
 
         if (statusGroup != null)
             statusGroup.alpha = 0f;
+
+        if (bannerGroup != null)
+        {
+            bannerGroup.alpha = 0f;
+        }
     }
 
     private void Update()
@@ -267,6 +306,7 @@ public class Hud : MonoBehaviour
         UpdateTrack();
         UpdatePrompt();
         UpdateStatus();
+        UpdateBanner();
     }
 
     private void OnValidate()
@@ -274,9 +314,94 @@ public class Hud : MonoBehaviour
         statusSeconds = Mathf.Max(0f, statusSeconds);
         statusFade = Mathf.Clamp(statusFade, 0f, statusSeconds);
         notReadyMinSeconds = Mathf.Max(0f, notReadyMinSeconds);
+        bannerFadeIn = Mathf.Max(0f, bannerFadeIn);
+        bannerHold = Mathf.Max(0f, bannerHold);
+        bannerFadeOut = Mathf.Max(0f, bannerFadeOut);
+        minorBannerScale = Mathf.Clamp(minorBannerScale, 0.1f, 1f);
     }
 
-    // Shows the level number on the status line when play first starts.
+    // A bonus shrine shows its own banner. A normal shrine shows the smaller one, unless it
+    // wakes the Secret, whose banner follows at once.
+    private void OnShrineUsed(Shrine shrine)
+    {
+        switch (shrine.Kind)
+        {
+            case ShrineKind.BonusSpeed:
+                ShowBanner(speedTitle, speedLine, false);
+                break;
+            case ShrineKind.BonusVision:
+                ShowBanner(visionTitle, visionLine, false);
+                break;
+            case ShrineKind.Normal:
+                if (!shrine.WakesSecret)
+                {
+                    ShowBanner(shrineTitle, shrineLine, true);
+                }
+                break;
+        }
+    }
+
+    private void OnSecretRevealed(Shrine shrine)
+    {
+        ShowBanner(secretTitle, secretLine, false);
+    }
+
+    // Writes the banner texts, sets its size and starts it from the beginning.
+    private void ShowBanner(string title, string line, bool minor)
+    {
+        if (bannerGroup == null)
+        {
+            return;
+        }
+
+        if (bannerTitle != null)
+        {
+            bannerTitle.text = title;
+        }
+
+        if (bannerLine != null)
+        {
+            bannerLine.text = line;
+        }
+
+        bannerGroup.transform.localScale = Vector3.one * (minor ? minorBannerScale : 1f);
+        bannerTime = 0f;
+    }
+
+    // Fades the banner in, holds it and fades it out, on unscaled time like the status line.
+    private void UpdateBanner()
+    {
+        if (bannerGroup == null || bannerTime < 0f)
+        {
+            return;
+        }
+
+        bannerTime += Time.unscaledDeltaTime;
+        float fadeOutStart = bannerFadeIn + bannerHold;
+
+        if (bannerTime >= fadeOutStart + bannerFadeOut)
+        {
+            bannerGroup.alpha = 0f;
+            bannerTime = -1f;
+        }
+        else if (bannerTime < bannerFadeIn)
+        {
+            bannerGroup.alpha = bannerTime / bannerFadeIn;
+        }
+        else if (bannerTime < fadeOutStart)
+        {
+            bannerGroup.alpha = 1f;
+        }
+        else
+        {
+            bannerGroup.alpha = 1f - (bannerTime - fadeOutStart) / bannerFadeOut;
+        }
+    }
+
+    // Shows the level number and the last level of the run on the status line when play
+    // first starts, such as "Level 4 of 5" in an expert run ("Tutorial" in the tutorial run),
+    // and the blessing banner when
+    // Secrets found earlier in the run bless this level.
     private void OnGameStateChanged(GameState state)
     {
         if (state != GameState.Playing || levelShown)
@@ -285,7 +410,16 @@ public class Hud : MonoBehaviour
         }
 
         levelShown = true;
-        ShowStatus("Level " + gameManager.Level + " of " + gameManager.LevelCount);
+        ShowStatus(gameManager.IsTutorial
+            ? "Tutorial"
+            : "Level " + gameManager.Level + " of " + gameManager.RunLastLevel);
+
+        int blessings = gameManager.Blessings;
+        if (blessings > 0)
+        {
+            string line = blessings > 1 ? blessingLine + " x" + blessings : blessingLine;
+            ShowBanner(blessingTitle, line, false);
+        }
     }
 
     // Shows a message in the status line for statusSeconds, fading out at the end.

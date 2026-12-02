@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 5799536404120756941}
   - component: {fileID: 2060705340486857167}
   - component: {fileID: 5022049366920782558}
+  - component: {fileID: 151959188077631084}
   m_Layer: 0
   m_Name: Lion
   m_TagString: Untagged
@@ -163,6 +164,27 @@ MonoBehaviour:
   dustColor: {r: 0.75, g: 0.72, b: 0.68, a: 0.8}
   hitHeight: 1
   effectScale: 1.8
+--- !u!114 &151959188077631084
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8458827434401886955}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 45dcdb4f447c0ac43988bf3b576421dc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BlessEffects
+  particleMaterial: {fileID: 2100000, guid: b1d968d7a9b8d5147abfdd14f3f1cdca, type: 2}
+  glowColor: {r: 1, g: 0.85, b: 0.45, a: 1}
+  effectHeight: 0.8
+  effectScale: 2
+  audioSource: {fileID: 0}
+  magicClips: []
+  windClip: {fileID: 0}
+  magicVolume: 1
+  windVolume: 0.8
 --- !u!1001 &8739108713367004667
 PrefabInstance:
   m_ObjectHideFlags: 0

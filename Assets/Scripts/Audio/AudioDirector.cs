@@ -6,7 +6,9 @@ using Random = UnityEngine.Random;
 /// <summary>
 /// Plays the sound cues of the game from events that already exist. It never changes
 /// gameplay. Footsteps come from the distance the player walks, and the saved volumes
-/// from GameSettings are applied to the audio mixer.
+/// from GameSettings are applied to the audio mixer. Short cues share a pool of sources and
+/// never cut off a sound that is still playing while a free source exists. Cues marked as
+/// music play on their own source on the Music group, so nothing interrupts them.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public class AudioDirector : MonoBehaviour
@@ -34,6 +36,10 @@ public class AudioDirector : MonoBehaviour
         // Largest random change of the pitch in either direction. 0.05 is 5 percent.
         [Range(0f, 0.3f)] public float pitchVariation = 0.05f;
 
+        // Plays on the music source on the Music group, which no other cue interrupts. For
+        // long pieces such as the Secret's theme. A new music cue replaces the one playing.
+        public bool music;
+
         [NonSerialized] public int lastIndex = -1;
     }
 
@@ -43,6 +49,8 @@ public class AudioDirector : MonoBehaviour
     [Header("Mixer")]
     [SerializeField] private AudioMixer mixer;
     [SerializeField] private AudioMixerGroup sfxGroup;
+    // Output of the cues marked as music. When empty they play on the SFX group.
+    [SerializeField] private AudioMixerGroup musicGroup;
 
     [Header("Playback")]
     // Number of sounds that can play at the same moment. A new sound takes the next source in turn.
@@ -67,6 +75,9 @@ public class AudioDirector : MonoBehaviour
 
     private AudioSource[] sources;
     private int nextSource;
+    // Real time at which each pool source last started, so the oldest can be reused.
+    private float[] startedAt;
+    private AudioSource musicSource;
     private CueEntry[] lookup;
     private InteractionSensor sensor;
 
@@ -130,12 +141,14 @@ public class AudioDirector : MonoBehaviour
         gameManager.StateChanged += OnStateChanged;
         GameSettings.VolumeChanged += ApplyVolumes;
         Shrine.Revealed += OnSecretRevealed;
+        Shrine.Used += OnShrineUsed;
     }
 
     private void OnDisable()
     {
         GameSettings.VolumeChanged -= ApplyVolumes;
         Shrine.Revealed -= OnSecretRevealed;
+        Shrine.Used -= OnShrineUsed;
 
         if (gameManager != null)
         {
@@ -178,6 +191,27 @@ public class AudioDirector : MonoBehaviour
     private void OnSecretRevealed(Shrine shrine)
     {
         Play(SfxCue.SecretRevealed);
+    }
+
+    // Each bonus shrine plays its own sting. A normal shrine plays its sting too, unless it
+    // wakes the Secret, whose bell plays at the same moment instead.
+    private void OnShrineUsed(Shrine shrine)
+    {
+        switch (shrine.Kind)
+        {
+            case ShrineKind.BonusSpeed:
+                Play(SfxCue.BonusSpeed);
+                break;
+            case ShrineKind.BonusVision:
+                Play(SfxCue.BonusVision);
+                break;
+            case ShrineKind.Normal:
+                if (!shrine.WakesSecret)
+                {
+                    Play(SfxCue.ShrineSatisfied);
+                }
+                break;
+        }
     }
 
     // The mixer ignores some changes made during Awake, so the saved volumes are applied here.
@@ -226,8 +260,7 @@ public class AudioDirector : MonoBehaviour
             return;
         }
 
-        AudioSource source = sources[nextSource];
-        nextSource = (nextSource + 1) % sources.Length;
+        AudioSource source = entry.music ? musicSource : TakeSource();
 
         source.clip = clip;
         source.volume = entry.volume;
@@ -241,6 +274,38 @@ public class AudioDirector : MonoBehaviour
         {
             source.Play();
         }
+    }
+
+    // The next pool source that is not playing, starting from the one after the last used.
+    // When every source is busy, the one that started longest ago is reused.
+    private AudioSource TakeSource()
+    {
+        int chosen = -1;
+        for (int i = 0; i < sources.Length; i++)
+        {
+            int index = (nextSource + i) % sources.Length;
+            if (!sources[index].isPlaying)
+            {
+                chosen = index;
+                break;
+            }
+        }
+
+        if (chosen < 0)
+        {
+            chosen = 0;
+            for (int i = 1; i < sources.Length; i++)
+            {
+                if (startedAt[i] < startedAt[chosen])
+                {
+                    chosen = i;
+                }
+            }
+        }
+
+        nextSource = (chosen + 1) % sources.Length;
+        startedAt[chosen] = Time.unscaledTime;
+        return sources[chosen];
     }
 
     // Picks a random clip of the cue that is not the one played last, when there is a choice.
@@ -318,20 +383,34 @@ public class AudioDirector : MonoBehaviour
         }
     }
 
-    // Adds the audio sources that play the cues, all routed to the SFX group.
+    // Adds the pool of sources for the short cues, routed to the SFX group, and one source
+    // for the music cues, routed to the Music group.
     private void BuildVoices()
     {
         sources = new AudioSource[voices];
+        startedAt = new float[voices];
 
         for (int i = 0; i < sources.Length; i++)
         {
-            AudioSource source = gameObject.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.loop = false;
-            source.spatialBlend = 0f;
-            source.outputAudioMixerGroup = sfxGroup;
-            sources[i] = source;
+            sources[i] = AddSource(sfxGroup);
         }
+
+        if (musicGroup == null)
+        {
+            Debug.LogWarning("AudioDirector has no Music group, so music cues play on the SFX group.", this);
+        }
+
+        musicSource = AddSource(musicGroup != null ? musicGroup : sfxGroup);
+    }
+
+    private AudioSource AddSource(AudioMixerGroup group)
+    {
+        AudioSource source = gameObject.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.loop = false;
+        source.spatialBlend = 0f;
+        source.outputAudioMixerGroup = group;
+        return source;
     }
 
     // Sets the four mixer volumes from the saved settings.
