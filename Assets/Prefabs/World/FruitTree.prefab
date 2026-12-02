@@ -128,6 +128,7 @@ MonoBehaviour:
   onUse: 2
   visual: {fileID: 8876370921014732303}
   prompt: Take fruit
+  regrowSeconds: 120
 --- !u!114 &2618778669447480641
 MonoBehaviour:
   m_ObjectHideFlags: 0

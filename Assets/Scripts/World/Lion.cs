@@ -56,6 +56,12 @@ public class Lion : Animal
     // True while the lion is eating, calm after being fed, or blessed.
     public bool Distracted => Time.time < distractedUntil;
 
+    /// <summary>True while a monk's blessing keeps the living lion calm. A hit ends it.</summary>
+    public bool BlessCalm => Time.time < retreatUntil && !Health.IsDead;
+
+    /// <summary>Raised when a monk's blessing takes hold. BlessEffects shows it.</summary>
+    public event System.Action Blessed;
+
     public override string PromptText => feedPrompt;
 
     // After a blessing it wanders around the retreat point, otherwise around its spawn point.
@@ -119,6 +125,7 @@ public class Lion : Animal
 
         HoldStill(bowSeconds);
         SetTrigger(BowHash);
+        Blessed?.Invoke();
         return true;
     }
 

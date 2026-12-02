@@ -21,6 +21,9 @@ public class PersonalityController : MonoBehaviour
 
     [SerializeField] private PersonalityType startingPersonality = PersonalityType.C;
 
+    // The tutorial run always starts as this personality, whatever Random Start says.
+    [SerializeField] private PersonalityType tutorialPersonality = PersonalityType.C;
+
     // One profile per personality, in any order. Each profile names the personality it belongs to.
     [SerializeField] private PersonalityProfile[] profiles;
 
@@ -60,7 +63,15 @@ public class PersonalityController : MonoBehaviour
     {
         BuildProfileLookup();
         random = new System.Random();
-        Current = randomStart ? (PersonalityType)random.Next(PersonalityCount()) : startingPersonality;
+        if (GameManager.TutorialPending)
+        {
+            Current = tutorialPersonality;
+        }
+        else
+        {
+            Current = randomStart ? (PersonalityType)random.Next(PersonalityCount()) : startingPersonality;
+        }
+
         upcoming = RollUpcoming();
     }
 

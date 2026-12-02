@@ -57,6 +57,9 @@ public class WorldGenerator : MonoBehaviour
         public int maxLevel = 99;
         // Relative chance among the styles allowed on a level.
         public float weight = 1f;
+        // Floor layer the ground shader paints near this wall: 0 base, 1 ravine, 2 corrupted,
+        // 3 rock. It fades into the base layer over the ground blend width.
+        [Range(0, 3)] public int groundLayer;
 
         public BoundaryStyle()
         {
@@ -249,6 +252,16 @@ public class WorldGenerator : MonoBehaviour
     // The blocker reaches this far above and below the floor.
     [SerializeField] private float blockerHeight = 4f;
 
+    [Header("Ground look")]
+    // Distance from a wall over which its floor layer fades out into the base layer. The
+    // layer weights go into the vertex colors (R base, G ravine, B corrupted, A rock).
+    [SerializeField] private float groundBlendWidth = 5f;
+    // Floor tint by height, written into UV2 for the ground shader. The gradient's left end is
+    // at tintLowHeight and its right end at tintHighHeight.
+    [SerializeField] private Gradient heightTint = DefaultHeightTint();
+    [SerializeField] private float tintLowHeight = -3f;
+    [SerializeField] private float tintHighHeight = 12f;
+
     [Header("Water (G5)")]
     // Material of the water plane. No water is made when this is empty.
     [SerializeField] private Material waterMaterial;
@@ -275,7 +288,7 @@ public class WorldGenerator : MonoBehaviour
     // Style of the four map edges.
     [SerializeField]
     private BoundaryStyle perimeterStyle =
-        new BoundaryStyle("Map edge", 3f, 0, 0, 1f, 3f, 1f, 1.5f, 0f, false);
+        Layered(new BoundaryStyle("Map edge", 3f, 0, 0, 1f, 3f, 1f, 1.5f, 0f, false), 3);
     // Styles for the wall runs, picked by split level and weight.
     [SerializeField] private BoundaryStyle[] boundaryStyles = DefaultStyles();
 
@@ -419,6 +432,16 @@ public class WorldGenerator : MonoBehaviour
     private MapPlan plan;
 
     private readonly List<Stretch> stretches = new List<Stretch>();
+
+    // Number of floor layers the ground shader blends. Layer 0 is the base and needs no grid.
+    private const int GroundLayers = 4;
+
+    // While the floor is built: the weight of layers 1 to 3 at every vertex of a grid over the
+    // plan, with its origin and size in vertices. Freed once the floor is built.
+    private float[][] layerWeights;
+    private Vector3 layerOrigin;
+    private int layerColumns;
+    private int layerRows;
     // The stretches whose style changes the ground height.
     private readonly List<Stretch> heightStretches = new List<Stretch>();
     // The style picked for each wall run, by run index.
@@ -576,6 +599,8 @@ public class WorldGenerator : MonoBehaviour
         chunkSize = Mathf.Max(5f, chunkSize);
         vertexSpacing = Mathf.Max(0.25f, vertexSpacing);
         uvTileSize = Mathf.Max(0.1f, uvTileSize);
+        groundBlendWidth = Mathf.Max(0f, groundBlendWidth);
+        tintHighHeight = Mathf.Max(tintLowHeight + 0.1f, tintHighHeight);
         crestHalfWidth = Mathf.Max(0f, crestHalfWidth);
         slopeWidth = Mathf.Max(0.1f, slopeWidth);
         blockerThickness = Mathf.Max(0.1f, blockerThickness);
@@ -756,9 +781,11 @@ public class WorldGenerator : MonoBehaviour
     {
         return new[]
         {
-            new LevelSettings("Level 1", 100f, 1, 25, 12, 15, 16, 1, 5, 1, 1, 3, 2, 8, 3, false, false),
+            new LevelSettings("Level 1", 100f, 1, 25, 12, 15, 16, 1, 5, 1, 1, 3, 2, 8, 3, true, true),
             new LevelSettings("Level 2", 200f, 2, 60, 28, 35, 32, 2, 8, 2, 2, 6, 3, 16, 6, true, true),
-            new LevelSettings("Level 3", 300f, 3, 110, 50, 60, 40, 3, 8, 2, 3, 8, 4, 24, 8, true, true)
+            new LevelSettings("Level 3", 300f, 3, 110, 50, 60, 40, 3, 8, 2, 3, 8, 4, 24, 8, true, true),
+            new LevelSettings("Level 4", 350f, 4, 170, 75, 90, 52, 4, 8, 3, 4, 10, 4, 32, 10, true, true),
+            new LevelSettings("Level 5", 400f, 5, 240, 105, 125, 64, 5, 8, 3, 5, 12, 5, 40, 12, true, true)
         };
     }
 
@@ -768,13 +795,36 @@ public class WorldGenerator : MonoBehaviour
     {
         return new[]
         {
-            new BoundaryStyle("Cliffs and ridges", 3f, 1, 1, 16.1f, 4f, 1.5f, 2.5f, 0f, false),
-            new BoundaryStyle("Ravines", -3f, 1, 1, 16.1f, 5f, 0.8f, 1.2f, 2.5f, false),
+            Layered(new BoundaryStyle("Cliffs and ridges", 3f, 1, 1, 16.1f, 4f, 1.5f, 2.5f, 0f, false), 3),
+            Layered(new BoundaryStyle("Ravines", -3f, 1, 1, 16.1f, 5f, 0.8f, 1.2f, 2.5f, false), 1),
             new BoundaryStyle("Dense woodland", 0f, 1, 2, 22.6f, 2.5f, 0.9f, 1.3f, 0f, false),
             new BoundaryStyle("Thick vegetation", 0f, 3, 3, 12.9f, 2.5f, 0.7f, 1.1f, 0f, false),
-            new BoundaryStyle("Fallen trees and roots", 0f, 3, 99, 16.1f, 3f, 0.5f, 0.9f, 0f, false),
+            Layered(new BoundaryStyle("Fallen trees and roots", 0f, 3, 99, 16.1f, 3f, 0.5f, 0.9f, 0f, false), 2),
             new BoundaryStyle("Ancient ruins", 0f, 4, 99, 16.1f, 4f, 0.9f, 1.1f, 0f, true)
         };
+    }
+
+    // Sets the floor layer of a default style and returns it, so the defaults stay one list.
+    private static BoundaryStyle Layered(BoundaryStyle style, int layer)
+    {
+        style.groundLayer = layer;
+        return style;
+    }
+
+    // Default floor tint by height: cooler and darker low down, plain in the middle, warmer
+    // and lighter high up.
+    private static Gradient DefaultHeightTint()
+    {
+        Gradient gradient = new Gradient();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(new Color(0.72f, 0.78f, 0.82f), 0f),
+                new GradientColorKey(Color.white, 0.25f),
+                new GradientColorKey(new Color(1f, 0.95f, 0.82f), 1f)
+            },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+        return gradient;
     }
 
     // Splits every wall run into its closed stretches, picks one style per run and the edge
@@ -884,7 +934,8 @@ public class WorldGenerator : MonoBehaviour
     }
 
     // Builds the floor as square mesh chunks over the plan's area. Every vertex takes its
-    // height from GroundHeight, and each chunk has a MeshCollider for the player and the bake.
+    // height from GroundHeight, its floor layer weights from the nearby walls (vertex colors)
+    // and its height tint (UV2), and each chunk has a MeshCollider for the player and the bake.
     private void BuildGround()
     {
         if (groundMaterial == null)
@@ -896,6 +947,7 @@ public class WorldGenerator : MonoBehaviour
         Vector3 origin = GridOrigin();
         float width = plan.Width * cellSize;
         float depth = plan.Height * cellSize;
+        BuildLayerWeights(origin, width, depth);
 
         for (float z = 0f; z < depth - 0.01f; z += chunkSize)
         {
@@ -905,6 +957,112 @@ public class WorldGenerator : MonoBehaviour
                            Mathf.Min(chunkSize, depth - z), ground);
             }
         }
+
+        layerWeights = null;
+    }
+
+    // Fills the layer grid: every wall with a floor layer above 0 paints its layer onto the
+    // grid points within groundBlendWidth, full at the wall and fading smoothly to nothing.
+    // Only the points near each wall are visited, so it stays fast on big maps.
+    private void BuildLayerWeights(Vector3 origin, float width, float depth)
+    {
+        layerOrigin = origin;
+        layerColumns = Mathf.RoundToInt(width / vertexSpacing) + 1;
+        layerRows = Mathf.RoundToInt(depth / vertexSpacing) + 1;
+        int count = layerColumns * layerRows;
+
+        layerWeights = new float[GroundLayers][];
+        for (int layer = 1; layer < GroundLayers; layer++)
+        {
+            layerWeights[layer] = new float[count];
+        }
+
+        if (groundBlendWidth <= 0f)
+        {
+            return;
+        }
+
+        for (int i = 0; i < stretches.Count; i++)
+        {
+            Stretch stretch = stretches[i];
+            int layer = stretch.style != null ? Mathf.Clamp(stretch.style.groundLayer, 0, GroundLayers - 1) : 0;
+            if (layer == 0)
+            {
+                continue;
+            }
+
+            PaintLayer(layerWeights[layer], stretch);
+        }
+    }
+
+    // Raises the layer's weight at the grid points around one wall stretch.
+    private void PaintLayer(float[] weights, Stretch stretch)
+    {
+        Vector2 a = new Vector2(stretch.a.x, stretch.a.z);
+        Vector2 b = new Vector2(stretch.b.x, stretch.b.z);
+        int x0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.x, b.x) - groundBlendWidth - layerOrigin.x) / vertexSpacing));
+        int x1 = Mathf.Min(layerColumns - 1,
+                           Mathf.CeilToInt((Mathf.Max(a.x, b.x) + groundBlendWidth - layerOrigin.x) / vertexSpacing));
+        int z0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.y, b.y) - groundBlendWidth - layerOrigin.z) / vertexSpacing));
+        int z1 = Mathf.Min(layerRows - 1,
+                           Mathf.CeilToInt((Mathf.Max(a.y, b.y) + groundBlendWidth - layerOrigin.z) / vertexSpacing));
+
+        for (int z = z0; z <= z1; z++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                Vector2 point = new Vector2(layerOrigin.x + x * vertexSpacing, layerOrigin.z + z * vertexSpacing);
+                float distance = DistanceToSegment(point, a, b);
+                if (distance >= groundBlendWidth)
+                {
+                    continue;
+                }
+
+                float weight = 1f - Mathf.SmoothStep(0f, 1f, distance / groundBlendWidth);
+                int index = z * layerColumns + x;
+                if (weight > weights[index])
+                {
+                    weights[index] = weight;
+                }
+            }
+        }
+    }
+
+    // The floor layer weights at a world point as a vertex color: G, B and A are layers 1 to 3,
+    // R is the base layer and takes what is left. Overlapping layers are scaled to sum to one.
+    private Color LayerColor(float worldX, float worldZ)
+    {
+        if (layerWeights == null)
+        {
+            return new Color(1f, 0f, 0f, 0f);
+        }
+
+        int x = Mathf.Clamp(Mathf.RoundToInt((worldX - layerOrigin.x) / vertexSpacing), 0, layerColumns - 1);
+        int z = Mathf.Clamp(Mathf.RoundToInt((worldZ - layerOrigin.z) / vertexSpacing), 0, layerRows - 1);
+        int index = z * layerColumns + x;
+        float ravine = layerWeights[1][index];
+        float corrupted = layerWeights[2][index];
+        float rock = layerWeights[3][index];
+
+        float sum = ravine + corrupted + rock;
+        if (sum > 1f)
+        {
+            ravine /= sum;
+            corrupted /= sum;
+            rock /= sum;
+            sum = 1f;
+        }
+
+        return new Color(1f - sum, ravine, corrupted, rock);
+    }
+
+    // The floor tint for a height, from the height gradient, as a UV2 value.
+    private Vector4 HeightTint(float height)
+    {
+        Color tint = heightTint != null
+            ? heightTint.Evaluate(Mathf.InverseLerp(tintLowHeight, tintHighHeight, height))
+            : Color.white;
+        return new Vector4(tint.r, tint.g, tint.b, 1f);
     }
 
     // Builds one mesh with a flat water strip along every ravine stretch, waterLevel below the
@@ -1005,6 +1163,8 @@ public class WorldGenerator : MonoBehaviour
         int stepsZ = Mathf.Clamp(Mathf.RoundToInt(sizeZ / vertexSpacing), 1, 250);
         Vector3[] vertices = new Vector3[(stepsX + 1) * (stepsZ + 1)];
         Vector2[] uvs = new Vector2[vertices.Length];
+        Color[] colors = new Color[vertices.Length];
+        List<Vector4> tints = new List<Vector4>(vertices.Length);
         int[] triangles = new int[stepsX * stepsZ * 6];
 
         for (int z = 0; z <= stepsZ; z++)
@@ -1016,8 +1176,11 @@ public class WorldGenerator : MonoBehaviour
                 float worldX = corner.x + localX;
                 float worldZ = corner.z + localZ;
                 int index = z * (stepsX + 1) + x;
-                vertices[index] = new Vector3(localX, GroundHeight(worldX, worldZ), localZ);
+                float height = GroundHeight(worldX, worldZ);
+                vertices[index] = new Vector3(localX, height, localZ);
                 uvs[index] = new Vector2(worldX, worldZ) / uvTileSize;
+                colors[index] = LayerColor(worldX, worldZ);
+                tints.Add(HeightTint(height));
             }
         }
 
@@ -1041,6 +1204,8 @@ public class WorldGenerator : MonoBehaviour
         mesh.name = "GroundChunk";
         mesh.vertices = vertices;
         mesh.uv = uvs;
+        mesh.colors = colors;
+        mesh.SetUVs(2, tints);
         mesh.triangles = triangles;
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
@@ -2553,7 +2718,7 @@ public class WorldGenerator : MonoBehaviour
     private void SpawnNpc(Npc prefab, Vector3 position, ItemType reward)
     {
         Npc npc = Instantiate(prefab, position, RandomYaw(), creatureRoot);
-        npc.Configure(player, reward);
+        npc.Configure(player, reward, gameManager);
     }
 
     // Places the squirrels in groups of minGroupSize to maxGroupSize, each around its own

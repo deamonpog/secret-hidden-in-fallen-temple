@@ -74,14 +74,33 @@ MonoBehaviour:
   offerItem: 0
   rewardItem: 2
   prompt: Give fruit
-  fleesFromAttack: 1
+  givenHint: You already have my clue
+  noOfferHint: Bring me a fruit for a clue
   player: {fileID: 0}
   animator: {fileID: 3925126522887620954}
+  visitsAllPoints: 1
+  restMinSeconds: 6
+  restMaxSeconds: 15
+  standUpSeconds: 4
+  maxTravelDistance: 40
+  walkSpeed: 1.5
+  restVariants: 1
+  wavesAtPlayer: 1
+  waveRadius: 6
+  waveCooldown: 20
+  fleesFromAttack: 1
+  avoidsLions: 1
   scareRadius: 8
+  lionSightRange: 10
   fleeDistance: 8
   waitSeconds: 3
   runSpeed: 4
-  walkSpeed: 1.5
+  minAvoidancePriority: 30
+  maxAvoidancePriority: 70
+  blessesLions: 0
+  blessRange: 8
+  blessSeconds: 2.5
+  blessCooldown: 15
 --- !u!195 &2544538564318023173
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -91,7 +110,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 7321521910491930566}
   m_Enabled: 1
   m_AgentTypeID: 0
-  m_Radius: 0.5
+  m_Radius: 0.65
   m_Speed: 3.5
   m_Acceleration: 8
   avoidancePriority: 50

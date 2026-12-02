@@ -11,6 +11,14 @@ using UnityEngine.AI;
 /// and from attack swings nearby (pilgrims), then walks on to its next point. A monk blesses
 /// a restless lion it sees instead of running, which calms the lion and sends it away.
 /// While the player is near but cannot trade, it gives a hint line for the prompt box.
+/// Each Npc takes a random avoidance priority, so when two meet one of them gives way.
+/// After a trade it plays its gift animation (Summon for a monk, Cheering then Lockpick for a
+/// pilgrim) facing the player, hands over the reward when the animation ends, then walks on.
+/// A pilgrim gives a random number of clue points (a rounded Gaussian draw) and trades again
+/// once its trade cooldown is over. A monk's bonus clue leads to one bonus shrine, so a monk
+/// gives exactly one and trades only once. When that clue cannot help (the player already
+/// carries it, or its bonus shrine is used or missing), the monk gives clue points instead,
+/// with a higher mean, and its prompt says which reward is on offer.
 /// </summary>
 [DefaultExecutionOrder(10)]
 public class Npc : MonoBehaviour, IInteractable, IRefusal
@@ -22,7 +30,8 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         Walking,
         Fleeing,
         Waiting,
-        Blessing
+        Blessing,
+        Gifting
     }
 
     // Extra distance that still counts as having arrived at a destination.
@@ -45,6 +54,7 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     private static readonly int WaveHash = Animator.StringToHash("Wave");
     private static readonly int RestVariantHash = Animator.StringToHash("RestVariant");
     private static readonly int BlessHash = Animator.StringToHash("Bless");
+    private static readonly int GiftHash = Animator.StringToHash("Gift");
 
     // Tag of the walking state in the Animator. Walking waits until the model is there.
     private const string MoveTag = "Move";
@@ -52,17 +62,46 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     // Points that pass the filter, reused so picking a point makes no garbage.
     private static readonly List<InterestPoint> candidates = new List<InterestPoint>();
 
+    private static readonly List<Npc> active = new List<Npc>();
+
+    /// <summary>Every enabled pilgrim and monk. The tutorial guide picks targets from it.</summary>
+    public static IReadOnlyList<Npc> Active => active;
+
     [SerializeField] private ItemType offerItem = ItemType.Fruit;
     [SerializeField] private ItemType rewardItem = ItemType.CluePoint;
+    // Prompt of an Npc whose reward is not a bonus clue, such as a pilgrim.
     [SerializeField] private string prompt = "Give fruit";
+    // Prompts of a monk: for each bonus clue, and for clue points when the bonus clue cannot help.
+    [SerializeField] private string speedCluePrompt = "Give fruit for a swiftness clue";
+    [SerializeField] private string visionCluePrompt = "Give fruit for a clear sight clue";
+    [SerializeField] private string fallbackPrompt = "Give fruit for clue points";
 
     // Hint lines for the prompt box while the player is near but cannot trade.
     // An empty line shows no hint.
     [SerializeField] private string givenHint = "You already have my clue";
     [SerializeField] private string noOfferHint = "Bring me a fruit for a clue";
+    // Shown while the trade cooldown runs, before the Npc trades again.
+    [SerializeField] private string cooldownHint = "Come back later for another clue";
+
+    [Header("Trading")]
+    // Clue points per trade: a Gaussian draw with this mean and standard deviation, rounded and
+    // kept between minReward and maxReward. Bonus clues are always one.
+    [SerializeField] private float rewardMean = 3f;
+    [SerializeField] private float rewardDeviation = 2f;
+    [SerializeField] private int minReward = 1;
+    [SerializeField] private int maxReward = 8;
+    // Mean clue points of a monk whose bonus clue cannot help. Same deviation and limits.
+    [SerializeField] private float fallbackRewardMean = 4f;
+    // Seconds after a trade before the Npc trades again. 0 means it trades only once. Bonus
+    // clues never repeat.
+    [SerializeField] private float tradeCooldown = 180f;
 
     // The player. The world generator sets this at spawn.
     [SerializeField] private Player player;
+
+    // Holds the shrine list, so a monk can see whether its bonus shrine is still unused. The
+    // world generator sets this at spawn. Without it, only the clue the player carries counts.
+    [SerializeField] private GameManager gameManager;
 
     // Optional. The Animator on the model child. Speed, Resting and Wave are set when it has them.
     [SerializeField] private Animator animator;
@@ -99,6 +138,12 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     [SerializeField] private float waitSeconds = 3f;
     [SerializeField] private float runSpeed = 4f;
 
+    [Header("Avoidance")]
+    // Each Npc picks a random NavMeshAgent avoidance priority in this range when it wakes.
+    // Two Npcs that meet then rarely share one, and the one with the higher number gives way.
+    [SerializeField] private int minAvoidancePriority = 30;
+    [SerializeField] private int maxAvoidancePriority = 70;
+
     [Header("Blessing lions (monks)")]
     // Blesses a living, restless lion within blessRange, which calms it and sends it away.
     [SerializeField] private bool blessesLions;
@@ -107,6 +152,11 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     [SerializeField] private float blessSeconds = 2.5f;
     // Seconds before this Npc can bless again.
     [SerializeField] private float blessCooldown = 15f;
+
+    [Header("Gift")]
+    // Longest wait for the gift animation. The reward is handed over sooner once the Animator
+    // has left its walking state and come back to it.
+    [SerializeField] private float giftSeconds = 6f;
 
     private readonly HashSet<int> animatorParameters = new HashSet<int>();
 
@@ -119,18 +169,54 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     private InterestPoint target;
     private float blessCooldownLeft;
     private Lion blessTarget;
+    // The player waiting for the reward while the gift animation plays, or null.
+    private Player giftReceiver;
+    // True once the Animator has left its walking state during the gift.
+    private bool giftLeftMove;
+    // The item and the number of them the waiting player gets.
+    private ItemType giftItem;
+    private int giftAmount;
+    // Seconds left until the Npc trades again, or zero.
+    private float tradeCooldownLeft;
 
     // True after the trade happened.
     public bool Given { get; private set; }
 
-    public string PromptText => prompt;
+    /// <summary>Raised when this Npc starts blessing a lion. BlessEffects shows it.</summary>
+    public event System.Action Blessed;
 
-    // Sets the player and the reward. Call it before the Npc is first enabled, because
-    // Awake checks the player and OnEnable subscribes to its attacks.
-    public void Configure(Player value, ItemType reward)
+    /// <summary>Seconds the blessing animation plays.</summary>
+    public float BlessSeconds => blessSeconds;
+
+    /// <summary>The reward this Npc was set up with: CluePoint for a pilgrim, a bonus clue for a monk.</summary>
+    public ItemType RewardItem => rewardItem;
+
+    // A monk names the reward it would give right now. Every other Npc shows its prompt.
+    public string PromptText
+    {
+        get
+        {
+            if (!IsBonusClue(rewardItem))
+            {
+                return prompt;
+            }
+
+            if (!BonusClueHelps(player))
+            {
+                return fallbackPrompt;
+            }
+
+            return rewardItem == ItemType.BonusClue1 ? speedCluePrompt : visionCluePrompt;
+        }
+    }
+
+    // Sets the player, the reward and the game manager. Call it before the Npc is first
+    // enabled, because Awake checks the player and OnEnable subscribes to its attacks.
+    public void Configure(Player value, ItemType reward, GameManager manager)
     {
         player = value;
         rewardItem = reward;
+        gameManager = manager;
     }
 
     private void Awake()
@@ -140,6 +226,10 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
                              "so it cannot be interacted with.", this);
 
         agent = GetComponent<NavMeshAgent>();
+        if (agent != null)
+        {
+            agent.avoidancePriority = Random.Range(minAvoidancePriority, maxAvoidancePriority + 1);
+        }
 
         if (player == null && (fleesFromAttack || wavesAtPlayer))
         {
@@ -155,8 +245,17 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         }
     }
 
+    // Empties the list when play starts, also when the editor skips the domain reload.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetList()
+    {
+        active.Clear();
+    }
+
     private void OnEnable()
     {
+        active.Add(this);
+
         // Player.Awake has already run, because this runs at execution order 10.
         if (fleesFromAttack && agent != null && player.Abilities != null)
         {
@@ -167,6 +266,8 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
 
     private void OnDisable()
     {
+        active.Remove(this);
+
         if (abilities != null)
         {
             abilities.AbilityStarted -= OnAbilityStarted;
@@ -199,10 +300,20 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         blessRange = Mathf.Max(0f, blessRange);
         blessSeconds = Mathf.Max(0f, blessSeconds);
         blessCooldown = Mathf.Max(0f, blessCooldown);
+        giftSeconds = Mathf.Max(0f, giftSeconds);
+        rewardDeviation = Mathf.Max(0f, rewardDeviation);
+        minReward = Mathf.Max(1, minReward);
+        maxReward = Mathf.Max(minReward, maxReward);
+        fallbackRewardMean = Mathf.Max(0f, fallbackRewardMean);
+        tradeCooldown = Mathf.Max(0f, tradeCooldown);
+        minAvoidancePriority = Mathf.Clamp(minAvoidancePriority, 0, 99);
+        maxAvoidancePriority = Mathf.Clamp(maxAvoidancePriority, minAvoidancePriority, 99);
     }
 
     private void Update()
     {
+        UpdateTradeCooldown(Time.deltaTime);
+
         if (agent == null)
             return;
 
@@ -249,6 +360,9 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
                     modeLeft = standUpSeconds;
                 }
                 break;
+            case Mode.Gifting:
+                UpdateGifting(dt);
+                break;
         }
 
         if (HasParameter(SpeedHash))
@@ -261,14 +375,20 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
     }
 
     /// <summary>
-    /// Why this player cannot trade now: the given hint after the trade, the no-offer hint
-    /// while the player carries none of the offer item, otherwise an empty string.
+    /// Why this player cannot trade now: the cooldown hint while a repeatable trade waits, the
+    /// given hint after a trade that does not repeat, the no-offer hint while the player carries
+    /// none of the offer item, otherwise an empty string.
     /// </summary>
     public string RefusalText(Player player)
     {
+        if (giftReceiver != null)
+        {
+            return string.Empty;
+        }
+
         if (Given)
         {
-            return givenHint;
+            return Repeats ? cooldownHint : givenHint;
         }
 
         if (player.Count(offerItem) <= 0)
@@ -285,8 +405,152 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
             return;
 
         Given = true;
-        player.Add(rewardItem);
+        tradeCooldownLeft = Repeats ? tradeCooldown : 0f;
+        ChooseGift(player);
         player.RegisterCountedAction();
+
+        // Without a NavMeshAgent the Npc does not animate the gift, so the reward comes at once.
+        if (agent == null)
+        {
+            player.Add(giftItem, giftAmount);
+            return;
+        }
+
+        StartGift(player);
+    }
+
+    // True when this Npc trades again after its cooldown. Bonus clues never repeat.
+    private bool Repeats => tradeCooldown > 0f && !IsBonusClue(rewardItem);
+
+    private static bool IsBonusClue(ItemType item)
+    {
+        return item == ItemType.BonusClue1 || item == ItemType.BonusClue2;
+    }
+
+    // Decides the reward at the moment of the trade: one bonus clue when it can help the
+    // player, clue points with the fallback mean when a monk's bonus clue cannot help, and
+    // otherwise a Gaussian number of the reward item.
+    private void ChooseGift(Player receiver)
+    {
+        if (!IsBonusClue(rewardItem))
+        {
+            giftItem = rewardItem;
+            giftAmount = RollAmount(rewardMean);
+        }
+        else if (BonusClueHelps(receiver))
+        {
+            giftItem = rewardItem;
+            giftAmount = 1;
+        }
+        else
+        {
+            giftItem = ItemType.CluePoint;
+            giftAmount = RollAmount(fallbackRewardMean);
+        }
+    }
+
+    // A Gaussian number: mean plus deviation times a standard normal value (Box-Muller),
+    // rounded and kept between minReward and maxReward.
+    private int RollAmount(float mean)
+    {
+        float u1 = 1f - Random.value;
+        float u2 = Random.value;
+        float normal = Mathf.Sqrt(-2f * Mathf.Log(u1)) * Mathf.Cos(2f * Mathf.PI * u2);
+        int amount = Mathf.RoundToInt(mean + rewardDeviation * normal);
+        return Mathf.Clamp(amount, minReward, maxReward);
+    }
+
+    // True when this Npc's bonus clue would lead the player somewhere new: the player does not
+    // carry it yet, and its bonus shrine exists and is unused. Without the game manager only
+    // the carried clue is checked.
+    private bool BonusClueHelps(Player receiver)
+    {
+        if (receiver != null && receiver.Count(rewardItem) > 0)
+        {
+            return false;
+        }
+
+        if (gameManager == null)
+        {
+            return true;
+        }
+
+        IReadOnlyList<Shrine> shrines = gameManager.Shrines;
+        for (int i = 0; i < shrines.Count; i++)
+        {
+            Shrine shrine = shrines[i];
+            if (shrine.IsBonus && shrine.BonusClue == rewardItem)
+            {
+                return !shrine.Satisfied;
+            }
+        }
+
+        return false;
+    }
+
+    // Counts the trade cooldown down on game time and opens the next trade when it ends. The
+    // gift must be over first, so a reward is never handed out twice at once.
+    private void UpdateTradeCooldown(float dt)
+    {
+        if (tradeCooldownLeft <= 0f || giftReceiver != null)
+        {
+            return;
+        }
+
+        tradeCooldownLeft -= dt;
+        if (tradeCooldownLeft <= 0f)
+        {
+            tradeCooldownLeft = 0f;
+            Given = false;
+        }
+    }
+
+    // Stops, turns to the player and plays the gift animation. The reward waits for its end.
+    private void StartGift(Player receiver)
+    {
+        giftReceiver = receiver;
+        giftLeftMove = false;
+        SetBool(RestingHash, false);
+        StopMoving();
+        SetTrigger(GiftHash);
+        mode = Mode.Gifting;
+        modeLeft = giftSeconds;
+    }
+
+    // Faces the player while the gift plays. When the Animator is back in its walking state, or
+    // after giftSeconds, it hands over the reward and walks on.
+    private void UpdateGifting(float dt)
+    {
+        if (giftReceiver != null)
+        {
+            Face(giftReceiver.transform.position, dt);
+        }
+
+        modeLeft -= dt;
+
+        if (animator != null && !animator.GetCurrentAnimatorStateInfo(0).IsTag(MoveTag))
+        {
+            giftLeftMove = true;
+        }
+
+        if (modeLeft <= 0f || (giftLeftMove && ReadyToWalk()))
+        {
+            GiveReward();
+            WalkToNextPoint();
+        }
+    }
+
+    // Hands the reward to the waiting player, once. Also called when a lion, a swing or a
+    // blessing cuts the gift short, so the reward is never lost.
+    private void GiveReward()
+    {
+        if (giftReceiver == null)
+        {
+            return;
+        }
+
+        giftReceiver.Add(giftItem, giftAmount);
+        giftReceiver = null;
     }
 
     // An Npc that waves (a pilgrim) faces a nearby player and waves now and then. Every other
@@ -369,6 +633,7 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, fleeDistance, NavMesh.AllAreas))
             return;
 
+        GiveReward();
         SetBool(RestingHash, false);
         agent.speed = runSpeed;
         MoveTo(hit.position);
@@ -407,6 +672,7 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         if (lion == null || !lion.Bless(transform.position))
             return;
 
+        GiveReward();
         blessTarget = lion;
         blessCooldownLeft = blessCooldown;
         SetBool(RestingHash, false);
@@ -414,6 +680,7 @@ public class Npc : MonoBehaviour, IInteractable, IRefusal
         SetTrigger(BlessHash);
         mode = Mode.Blessing;
         modeLeft = blessSeconds;
+        Blessed?.Invoke();
     }
 
     // The nearest living lion within range, or null. With restlessOnly, calm lions are skipped.

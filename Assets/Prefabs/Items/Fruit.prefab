@@ -49,12 +49,12 @@ BoxCollider:
     serializedVersion: 2
     m_Bits: 0
   m_LayerOverridePriority: 0
-  m_IsTrigger: 0
+  m_IsTrigger: 1
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.10615571, y: 0.1074813, z: 0.10749187}
-  m_Center: {x: 0.00059085153, y: -0.0011803154, z: -0.00008767098}
+  m_Size: {x: 0.15, y: 0.5, z: 0.15}
+  m_Center: {x: 0, y: 0.25, z: 0}
 --- !u!114 &1411917924325373497
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -84,6 +84,7 @@ GameObject:
   - component: {fileID: 6560338281425340825}
   - component: {fileID: 3421809247349400513}
   - component: {fileID: 1411489555913576460}
+  - component: {fileID: 8456357572845653039}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -163,3 +164,20 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &8456357572845653039
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4535327658111488910}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 20b286ba61c807247934f2cbc10cd146, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FloatingPickup
+  hoverHeight: 0.07
+  amplitude: 0.05
+  frequency: 0.8
+  rotationSpeed: 60
+  randomizePhase: 1
